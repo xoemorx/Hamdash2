@@ -756,7 +756,7 @@ html, body {
 #saveBtn:active { transform: scale(0.98); }
 
 /* Setup + fullscreen + performance */
-#setupBtn, #fsBtn, #perfBtn {
+#setupBtn, #fsBtn, #perfBtn, #refreshBtn {
   position: absolute;
   top: 18px;
   z-index: 30;
@@ -768,16 +768,22 @@ html, body {
   cursor: pointer;
   font-size: 16px;
   display: flex; align-items: center; justify-content: center;
-  transition: color 0.15s, border-color 0.15s;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
 #setupBtn { right: 24px; }
 #fsBtn { right: 68px; }
-#perfBtn { right: 112px; font-size: 13px; font-family: var(--mono); font-weight: 700; }
-#setupBtn:hover, #fsBtn:hover, #perfBtn:hover { color: var(--cyan); border-color: var(--cyan); }
+#refreshBtn { right: 112px; font-size: 15px; }
+#perfBtn { right: 156px; font-size: 11px; font-family: var(--mono); font-weight: 700; letter-spacing: 0.02em; }
+#setupBtn:hover, #fsBtn:hover, #perfBtn:hover, #refreshBtn:hover { color: var(--cyan); border-color: var(--cyan); }
 #perfBtn.on {
-  color: var(--amber);
-  border-color: rgba(255, 176, 32, 0.55);
-  background: rgba(255, 176, 32, 0.12);
+  color: #0d1a12;
+  border-color: rgba(61, 255, 158, 0.7);
+  background: rgba(61, 255, 158, 0.85);
+}
+#refreshBtn.spin { animation: refreshSpin 0.7s ease; }
+@keyframes refreshSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 body.perfMode #wxPanel,
 body.perfMode #activityPanel,
@@ -911,7 +917,8 @@ body.perfMode #mapCanvas { opacity: 0.9; }
   .spacer { display: none; }
   #setupBtn { top: 8px; right: 10px; }
   #fsBtn { top: 8px; right: 52px; }
-  #perfBtn { top: 8px; right: 94px; }
+  #perfBtn { top: 8px; right: 130px; }
+  #refreshBtn { top: 8px; right: 94px; }
 
   #wxPanel,
   #radarPanel,
@@ -1003,7 +1010,8 @@ body.perfMode #mapCanvas { opacity: 0.9; }
     <div class="spacer"></div>
   </div>
 
-  <button id="perfBtn" title="Performance mode (for PS4 / slow browsers)" aria-label="Performance mode">P</button>
+  <button id="perfBtn" title="Performance mode OFF — tap for smoother PS4 / slow browsers" aria-label="Performance mode">PERF</button>
+  <button id="refreshBtn" title="Refresh data (weather, bands, sats)" aria-label="Refresh">↻</button>
   <button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button>
   <button id="setupBtn" title="Setup (S)">⚙</button>
 
@@ -1224,42 +1232,65 @@ let wxLoc = loadWxLoc();
 let station = loadStation();
 let onAir = false;
 let mapRotation = 0;
-/* Performance mode — auto on PlayStation / weak browsers; toggle with P button */
+/* Performance mode — ON = lighter graphics / capped FPS (PS4, TVs, slow browsers) */
 function detectWeakClient() {
   const ua = navigator.userAgent || '';
   if (/PlayStation|PS4|PS5|SMART-TV|SmartTV|Web0S|NetCast|CrKey|Apple TV/i.test(ua)) return true;
-  if (/Mobile\/15E148|Version\/1[0-2]\./i.test(ua) && /Safari/i.test(ua) && !/CriOS|FxiOS|Chrome/i.test(ua)) {
-    // very old mobile Safari class
-  }
   try {
     if (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) return true;
   } catch (e) {}
   return false;
 }
 function loadPerfMode() {
-  const saved = localStorage.getItem('hmc_perf');
-  if (saved === '1') return true;
-  if (saved === '0') return false;
+  // v2 key: older builds could leave a confusing saved value
+  const saved = localStorage.getItem('hmc_perf_v2');
+  if (saved === '1') return true;   // ON  = reduced effects
+  if (saved === '0') return false;  // OFF = full effects
+  try { localStorage.removeItem('hmc_perf'); } catch (e) {}
   return detectWeakClient();
 }
-let perfMode = loadPerfMode();
+let perfMode = loadPerfMode(); // true = lite/performance rendering
 function applyPerfMode() {
-  document.body.classList.toggle('perfMode', perfMode);
+  // Class present only when lite rendering is active
+  document.body.classList.toggle('perfMode', !!perfMode);
   const btn = document.getElementById('perfBtn');
   if (btn) {
-    btn.classList.toggle('on', perfMode);
+    btn.classList.toggle('on', !!perfMode);
+    btn.textContent = perfMode ? 'LITE' : 'PERF';
     btn.title = perfMode
-      ? 'Performance mode ON (tap to restore full effects)'
-      : 'Performance mode (for PS4 / slow browsers)';
+      ? 'Performance mode ON (lite graphics) — tap for full quality'
+      : 'Performance mode OFF — tap for smoother PS4 / slow browsers';
+    btn.setAttribute('aria-pressed', perfMode ? 'true' : 'false');
   }
-  // Resize canvas to cheaper resolution when toggling
   if (typeof resizeMapCanvas === 'function') resizeMapCanvas();
 }
 function togglePerfMode() {
   perfMode = !perfMode;
-  localStorage.setItem('hmc_perf', perfMode ? '1' : '0');
+  localStorage.setItem('hmc_perf_v2', perfMode ? '1' : '0');
   applyPerfMode();
-  showToast(perfMode ? 'Performance mode ON · smoother on PS4 / TV' : 'Performance mode OFF');
+  showToast(perfMode
+    ? 'Performance mode ON · lite graphics · capped FPS'
+    : 'Performance mode OFF · full quality');
+}
+function refreshAllData() {
+  const btn = document.getElementById('refreshBtn');
+  if (btn) {
+    btn.classList.remove('spin');
+    void btn.offsetWidth;
+    btn.classList.add('spin');
+  }
+  try {
+    if (typeof fetchWeather === 'function') fetchWeather();
+    if (typeof fetchSpaceWeather === 'function') fetchSpaceWeather();
+    if (typeof fetchBandConditions === 'function') fetchBandConditions();
+    if (typeof fetchRoadsterJpl === 'function') fetchRoadsterJpl();
+    if (typeof updateSatPanel === 'function') updateSatPanel();
+    if (typeof renderCelestial === 'function') renderCelestial();
+    if (typeof tickCountdown === 'function') tickCountdown();
+    if (typeof drawMap === 'function') drawMap();
+    if (typeof drawRadar === 'function') drawRadar();
+  } catch (e) {}
+  showToast('Refreshed weather · bands · sats · Starman');
 }
 let spots = [];          // {call, lat, lon, band, age, distKm, bearing}
 let dxSpots = [];
@@ -1390,6 +1421,7 @@ document.getElementById('saveBtn').addEventListener('click', () => {
 
 document.getElementById('setupBtn').addEventListener('click', openSetup);
 document.getElementById('perfBtn').addEventListener('click', togglePerfMode);
+document.getElementById('refreshBtn').addEventListener('click', refreshAllData);
 document.getElementById('fsBtn').addEventListener('click', async () => {
   const el = document.documentElement;
   try {
@@ -1415,6 +1447,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'p' || e.key === 'P') {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
     togglePerfMode();
+  }
+  if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
+    refreshAllData();
   }
 });
 
@@ -2636,7 +2672,7 @@ function drawMap() {
   drawCelestialBackground(w, h, dpr);
 
   if (!projection) return;
-  if (!paused) mapRotation = (mapRotation + (perfMode ? 0.07 : 0.04)) % 360;
+  if (!paused) mapRotation = (mapRotation + (perfMode ? 0.03 : 0.045)) % 360;
   projection.rotate([-station.lon - mapRotation, -station.lat * 0.3 - 10, 0]);
   // Solar system in the sky behind Earth (uses updated projection.rotate)
   drawSolarSystemSky(w, h, dpr);
