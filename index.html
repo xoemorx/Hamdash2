@@ -1426,11 +1426,27 @@ function applyStation() {
   document.getElementById('radarGrid').textContent = station.grid;
   const rc = document.getElementById('radarCall');
   if (rc) rc.textContent = station.call;
-  document.getElementById('tzLabel').textContent = station.tz.split('/').pop().replace(/_/g, ' ');
+  document.getElementById('tzLabel').textContent = displayTimeZoneLabel(station.tz);
   document.title = station.call + ' Mission Control';
   if (typeof updateSatPanel === 'function') updateSatPanel();
   if (typeof renderCelestial === 'function') renderCelestial();
   if (typeof tickCountdown === 'function') tickCountdown();
+}
+
+
+/* ─── Time zone helper (Manitoba permanent MBT / UTC−5 from 2026-11-01) ─── */
+function effectiveTimeZone(tz) {
+  const z = tz || 'UTC';
+  // Manitoba no longer falls back; stays on former CDT year-round (UTC−5), branded MBT.
+  // Older browser tzdata for America/Winnipeg still switches to CST (UTC−6) in Nov.
+  if (z === 'America/Winnipeg' || z === 'Canada/Central') {
+    return 'Etc/GMT+5'; // POSIX sign is inverted: GMT+5 means UTC−5
+  }
+  return z;
+}
+function displayTimeZoneLabel(tz) {
+  if (tz === 'America/Winnipeg' || tz === 'Canada/Central') return 'Manitoba (MBT)';
+  return (tz || 'UTC').split('/').pop().replace(/_/g, ' ');
 }
 
 /* ─── Clocks ─── */
@@ -1441,15 +1457,25 @@ function tickClocks() {
     pad(now.getUTCHours()) + ':' + pad(now.getUTCMinutes()) + ':' + pad(now.getUTCSeconds());
   try {
     const parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone: station.tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+      timeZone: effectiveTimeZone(station.tz),
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
     }).formatToParts(now);
     const h = parts.find(p => p.type === 'hour').value;
     const m = parts.find(p => p.type === 'minute').value;
     const s = parts.find(p => p.type === 'second').value;
     document.getElementById('localClock').textContent = h + ':' + m + ':' + s;
   } catch {
-    document.getElementById('localClock').textContent =
-      pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+    // Fallback: force UTC−5 for Manitoba if Intl rejects Etc/GMT+5
+    const z = station.tz || '';
+    if (z === 'America/Winnipeg' || z === 'Canada/Central') {
+      const ms = now.getTime() - 5 * 3600 * 1000;
+      const d = new Date(ms);
+      document.getElementById('localClock').textContent =
+        pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
+    } else {
+      document.getElementById('localClock').textContent =
+        pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+    }
   }
 }
 
@@ -1622,7 +1648,7 @@ function initWxCityPicker() {
 async function fetchWeather() {
   try {
     // Top bar: station location
-    const stUrl = `https://api.open-meteo.com/v1/forecast?latitude=${station.lat}&longitude=${station.lon}&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,relative_humidity_2m,apparent_temperature&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,weather_code,precipitation_sum,wind_speed_10m_max&timezone=${encodeURIComponent(station.tz)}&temperature_unit=celsius&wind_speed_unit=kmh&forecast_days=7`;
+    const stUrl = `https://api.open-meteo.com/v1/forecast?latitude=${station.lat}&longitude=${station.lon}&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,relative_humidity_2m,apparent_temperature&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,weather_code,precipitation_sum,wind_speed_10m_max&timezone=${encodeURIComponent(effectiveTimeZone(station.tz))}&temperature_unit=celsius&wind_speed_unit=kmh&forecast_days=7`;
     const stR = await fetch(stUrl);
     const stD = await stR.json();
     const c = stD.current;
@@ -1641,7 +1667,7 @@ async function fetchWeather() {
 
   // Selectable city weather panel
   try {
-    const tz = wxLoc.tz && wxLoc.tz !== 'auto' ? wxLoc.tz : 'auto';
+    const tz = wxLoc.tz && wxLoc.tz !== 'auto' ? effectiveTimeZone(wxLoc.tz) : 'auto';
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${wxLoc.lat}&longitude=${wxLoc.lon}` +
       `&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,relative_humidity_2m,apparent_temperature` +
       `&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,weather_code,precipitation_sum,precipitation_probability_max,wind_speed_10m_max` +
@@ -3098,7 +3124,7 @@ function formatPassLocal(d) {
   if (!d) return '—';
   try {
     return d.toLocaleString(undefined, {
-      timeZone: station.tz || undefined,
+      timeZone: effectiveTimeZone(station.tz),
       weekday: 'short', month: 'short', day: 'numeric',
       hour: '2-digit', minute: '2-digit', second: '2-digit'
     });
@@ -3485,7 +3511,7 @@ function tickCountdown() {
   elDigits.innerHTML = formatCountdown(ms);
   try {
     elDate.textContent = t.date.toLocaleString(undefined, {
-      timeZone: station.tz || undefined,
+      timeZone: effectiveTimeZone(station.tz),
       weekday: 'short', year: 'numeric', month: 'short', day: 'numeric',
       hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
     });
@@ -3594,7 +3620,7 @@ function renderCelestial() {
     let when;
     try {
       when = e.date.toLocaleDateString(undefined, {
-        timeZone: station.tz || undefined,
+        timeZone: effectiveTimeZone(station.tz),
         month: 'short', day: 'numeric', year: '2-digit'
       });
     } catch (err) {
