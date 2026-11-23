@@ -1284,8 +1284,10 @@ function refreshAllData() {
     if (typeof fetchSpaceWeather === 'function') fetchSpaceWeather();
     if (typeof fetchBandConditions === 'function') fetchBandConditions();
     if (typeof fetchDxCluster === 'function') fetchDxCluster();
+    if (typeof fetchPskReporter === 'function') fetchPskReporter();
     if (typeof fetchRoadsterJpl === 'function') fetchRoadsterJpl();
     if (typeof updateSatPanel === 'function') updateSatPanel();
+  if (typeof fetchPskReporter === 'function') fetchPskReporter();
     if (typeof renderCelestial === 'function') renderCelestial();
     if (typeof tickCountdown === 'function') tickCountdown();
     if (typeof drawMap === 'function') drawMap();
@@ -1486,11 +1488,118 @@ async function fetchDxCluster() {
         if (s.distKm > 800) updateSkipDX(s);
       });
       if (typeof renderSkipPanel === 'function') renderSkipPanel(null);
+      if (typeof updateSpotRateFromCluster === 'function') updateSpotRateFromCluster();
     }
+
   } catch (e) {
     console.warn('DX cluster fetch failed', e);
   }
 }
+
+/* ─── PSKReporter: stations hearing YOUR call (last 30 min) ─── */
+let pskHeard = []; // {call, grid, snr, mode, freq, lat, lon, ts}
+let pskLastFetch = 0;
+
+async function fetchPskReporter() {
+  const call = (station && station.call ? station.call : '').trim().toUpperCase();
+  const el = document.getElementById('heardCount');
+  const sub = document.querySelector('.onAirSub');
+  if (!call || call === 'N0CALL' || call === 'NOCALL' || call === 'TEST') {
+    if (el) el.textContent = '0';
+    if (sub) sub.textContent = 'set your callsign in Setup · last 30 min';
+    pskHeard = [];
+    return;
+  }
+  try {
+    const q = 'https://retrieve.pskreporter.info/query?senderCallsign=' +
+      encodeURIComponent(call) + '&flowStartSeconds=-1800&appcontact=ham-mission-control';
+    // PSKReporter has no CORS headers — use public CORS mirrors
+    const mirrors = [
+      'https://api.allorigins.win/raw?url=' + encodeURIComponent(q),
+      'https://corsproxy.io/?url=' + encodeURIComponent(q),
+      q // direct in case browser/environment allows
+    ];
+    let xml = null;
+    for (const url of mirrors) {
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) continue;
+        const text = await res.text();
+        if (text && text.includes('receptionReports')) { xml = text; break; }
+      } catch (e) {}
+    }
+    if (!xml) throw new Error('no psk response');
+    const doc = new DOMParser().parseFromString(xml, 'text/xml');
+    const nodes = [...doc.querySelectorAll('receptionReport')];
+    const seen = new Set();
+    const list = [];
+    nodes.forEach(n => {
+      const rx = (n.getAttribute('receiverCallsign') || '').toUpperCase();
+      if (!rx || seen.has(rx)) return;
+      seen.add(rx);
+      const grid = n.getAttribute('receiverLocator') || '';
+      const ll = gridToLatLon(grid) || callToLatLon(rx);
+      list.push({
+        call: rx,
+        grid,
+        snr: parseFloat(n.getAttribute('sNR') || '') || null,
+        mode: n.getAttribute('mode') || '',
+        freq: parseFloat(n.getAttribute('frequency') || '0') / 1e6,
+        lat: ll ? ll.lat : null,
+        lon: ll ? ll.lon : null,
+        ts: parseInt(n.getAttribute('flowStartSeconds') || '0', 10) * 1000
+      });
+    });
+    pskHeard = list;
+    pskLastFetch = Date.now();
+    if (el) el.textContent = String(list.length);
+    if (sub) {
+      sub.textContent = list.length
+        ? ('stations hearing ' + call + ' · last 30 min')
+        : ('no reports for ' + call + ' · last 30 min');
+    }
+    // Optional: plot PSK heard stations as small cyan dots on globe via spots merge
+    if (list.length && typeof spots !== 'undefined') {
+      list.forEach(r => {
+        if (r.lat == null || r.lon == null) return;
+        const distKm = haversine(station.lat, station.lon, r.lat, r.lon);
+        const brg = bearing(station.lat, station.lon, r.lat, r.lon);
+        spots.push({
+          call: r.call,
+          lat: r.lat,
+          lon: r.lon,
+          band: parseBandField(null, r.freq),
+          age: 0,
+          distKm,
+          bearing: brg,
+          psk: true
+        });
+        if (distKm > 800) updateSkipDX({
+          call: r.call, distKm, bearing: brg, band: parseBandField(null, r.freq)
+        });
+      });
+      // keep spots list bounded
+      if (spots.length > 160) spots = spots.slice(-160);
+      if (typeof renderSkipPanel === 'function') renderSkipPanel(null);
+      if (typeof updateSpotRateFromCluster === 'function') updateSpotRateFromCluster();
+    }
+  } catch (e) {
+    console.warn('PSKReporter fetch failed', e);
+    if (el && el.textContent === '0') {
+      // leave 0; note offline
+      if (sub) sub.textContent = 'PSKReporter unreachable · try Refresh';
+    }
+  }
+}
+
+function updateSpotRateFromCluster() {
+  const el = document.getElementById('spotRate');
+  if (!el) return;
+  const n = (clusterPaths && clusterPaths.length) || 0;
+  // HamQTH feed is a rolling snapshot (~last few minutes of spots), not a pure 1‑min rate
+  el.textContent = n ? (Math.max(1, Math.round(n / 3)) + '–' + n) : '—';
+}
+
 
 
 /* RAM (Radio Amateurs of Manitoba) network — from https://ramb.ca/repeaters/ */
@@ -4230,6 +4339,8 @@ function boot() {
 
   fetchDxCluster();
   setInterval(fetchDxCluster, 30 * 1000);
+  fetchPskReporter();
+  setInterval(fetchPskReporter, 2 * 60 * 1000);
 
   document.getElementById('personalBest').textContent =
     personalBestKm > 0 ? formatDist(personalBestKm) : '—';
