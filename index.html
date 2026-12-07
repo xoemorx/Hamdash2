@@ -1510,44 +1510,53 @@ async function fetchPskReporter() {
     pskHeard = [];
     return;
   }
+  if (sub) sub.textContent = 'querying PSKReporter for ' + call + '…';
   try {
-    const q = 'https://retrieve.pskreporter.info/query?senderCallsign=' +
-      encodeURIComponent(call) + '&flowStartSeconds=-1800&appcontact=ham-mission-control';
-    // PSKReporter has no CORS headers — use public CORS mirrors
-    const mirrors = [
-      'https://api.allorigins.win/raw?url=' + encodeURIComponent(q),
-      'https://corsproxy.io/?url=' + encodeURIComponent(q),
-      q // direct in case browser/environment allows
-    ];
-    let xml = null;
-    for (const url of mirrors) {
-      try {
-        const res = await fetch(url, { cache: 'no-store' });
-        if (!res.ok) continue;
-        const text = await res.text();
-        if (text && text.includes('receptionReports')) { xml = text; break; }
-      } catch (e) {}
-    }
-    if (!xml) throw new Error('no psk response');
-    const doc = new DOMParser().parseFromString(xml, 'text/xml');
-    const nodes = [...doc.querySelectorAll('receptionReport')];
+    // PSKReporter has no CORS headers. JSONP (callback=) works from the browser
+    // and rronly=1 keeps the payload tiny (reports only, no worldwide receiver dump).
+    const data = await new Promise((resolve, reject) => {
+      const cb = '_pskCb_' + Date.now();
+      let done = false;
+      const finish = (fn, arg) => {
+        if (done) return;
+        done = true;
+        try { delete window[cb]; } catch (e) {}
+        if (script && script.parentNode) script.parentNode.removeChild(script);
+        clearTimeout(timer);
+        fn(arg);
+      };
+      window[cb] = (payload) => finish(resolve, payload);
+      const script = document.createElement('script');
+      script.async = true;
+      script.src = 'https://retrieve.pskreporter.info/query?senderCallsign=' +
+        encodeURIComponent(call) +
+        '&flowStartSeconds=-1800&rronly=1&callback=' + cb +
+        '&appcontact=ham-mission-control';
+      script.onerror = () => finish(reject, new Error('PSK JSONP network error'));
+      const timer = setTimeout(() => finish(reject, new Error('PSK JSONP timeout')), 15000);
+      document.head.appendChild(script);
+    });
+
+    const nodes = (data && data.receptionReport) ? data.receptionReport : [];
+    const arr = Array.isArray(nodes) ? nodes : (nodes ? [nodes] : []);
     const seen = new Set();
     const list = [];
-    nodes.forEach(n => {
-      const rx = (n.getAttribute('receiverCallsign') || '').toUpperCase();
+    arr.forEach(n => {
+      const rx = String(n.receiverCallsign || '').toUpperCase();
       if (!rx || seen.has(rx)) return;
       seen.add(rx);
-      const grid = n.getAttribute('receiverLocator') || '';
+      const grid = n.receiverLocator || '';
       const ll = gridToLatLon(grid) || callToLatLon(rx);
+      const freqHz = parseFloat(n.frequency || '0');
       list.push({
         call: rx,
         grid,
-        snr: parseFloat(n.getAttribute('sNR') || '') || null,
-        mode: n.getAttribute('mode') || '',
-        freq: parseFloat(n.getAttribute('frequency') || '0') / 1e6,
+        snr: parseFloat(n.sNR) || null,
+        mode: n.mode || '',
+        freq: freqHz / 1e6,
         lat: ll ? ll.lat : null,
         lon: ll ? ll.lon : null,
-        ts: parseInt(n.getAttribute('flowStartSeconds') || '0', 10) * 1000
+        ts: (parseInt(n.flowStartSeconds || '0', 10) || 0) * 1000
       });
     });
     pskHeard = list;
@@ -1556,9 +1565,8 @@ async function fetchPskReporter() {
     if (sub) {
       sub.textContent = list.length
         ? ('stations hearing ' + call + ' · last 30 min')
-        : ('no reports for ' + call + ' · last 30 min');
+        : ('no reports for ' + call + ' · last 30 min · try transmitting');
     }
-    // Optional: plot PSK heard stations as small cyan dots on globe via spots merge
     if (list.length && typeof spots !== 'undefined') {
       list.forEach(r => {
         if (r.lat == null || r.lon == null) return;
@@ -1578,16 +1586,28 @@ async function fetchPskReporter() {
           call: r.call, distKm, bearing: brg, band: parseBandField(null, r.freq)
         });
       });
-      // keep spots list bounded
       if (spots.length > 160) spots = spots.slice(-160);
       if (typeof renderSkipPanel === 'function') renderSkipPanel(null);
-      if (typeof updateSpotRateFromCluster === 'function') updateSpotRateFromCluster();
     }
   } catch (e) {
     console.warn('PSKReporter fetch failed', e);
-    if (el && el.textContent === '0') {
-      // leave 0; note offline
-      if (sub) sub.textContent = 'PSKReporter unreachable · try Refresh';
+    // Fall back: count DX-cluster rows where YOU are the spotted station
+    let fallback = 0;
+    try {
+      const mine = (clusterPaths || []).filter(s =>
+        (s.call || '').toUpperCase() === call ||
+        (s.dx || '').toUpperCase() === call
+      );
+      fallback = mine.length;
+      if (!fallback && Array.isArray(spots)) {
+        fallback = spots.filter(s => (s.call || '').toUpperCase() === call).length;
+      }
+    } catch (e2) {}
+    if (el) el.textContent = String(fallback);
+    if (sub) {
+      sub.textContent = fallback
+        ? ('cluster spots of ' + call + ' · PSK unreachable')
+        : ('PSKReporter unreachable · check callsign / try Refresh');
     }
   }
 }
