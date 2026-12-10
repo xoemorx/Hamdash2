@@ -1070,7 +1070,7 @@ body.perfMode #mapCanvas { opacity: 0.9; }
     <div class="bandLegend" id="bandLegend"></div>
 
     <div class="panelTitle" style="margin-top:14px;">MB Repeaters · RAM</div>
-    <div class="ramNote">Green markers on globe · data from ramb.ca</div>
+    <div class="ramNote">Repeater list · data from ramb.ca</div>
     <div class="ramList" id="ramList"></div>
   </div>
 
@@ -3246,57 +3246,8 @@ function drawMap() {
     }
   })();
 
-  // DX cluster paths (spotter → DX), band-coloured — OpenHamClock-style
-  const pathSrc = (clusterPaths && clusterPaths.length) ? clusterPaths : spots;
-  const maxPaths = perfMode ? 40 : 90;
-  let drawn = 0;
-  for (let i = 0; i < pathSrc.length && drawn < maxPaths; i++) {
-    const s = pathSrc[i];
-    const dxLL = [s.lon, s.lat];
-    const spLL = (s.spLon != null && s.spLat != null) ? [s.spLon, s.spLat] : null;
-    const alpha = Math.max(0.2, 1 - (s.age || 0) / 200);
-    const col = BAND_COLORS[s.band] || '#3ee6ff';
-
-    // Great-circle path spotter → DX (or station → DX if no spotter coords)
-    const a = spLL || (home ? [station.lon, station.lat] : null);
-    if (a) {
-      const interp = d3.geoInterpolate(a, dxLL);
-      const coords = [];
-      const steps = perfMode ? 16 : 28;
-      for (let k = 0; k <= steps; k++) coords.push(interp(k / steps));
-      mapCtx.beginPath();
-      pathGen({ type: 'LineString', coordinates: coords });
-      mapCtx.strokeStyle = hexAlpha(col, alpha * 0.55);
-      mapCtx.lineWidth = (perfMode ? 1.0 : 1.35) * dpr;
-      mapCtx.stroke();
-    }
-
-    // DX endpoint marker
-    const p = projection(dxLL);
-    if (p) {
-      mapCtx.beginPath();
-      mapCtx.arc(p[0], p[1], (perfMode ? 2.5 : 3.2) * dpr, 0, Math.PI * 2);
-      mapCtx.fillStyle = hexAlpha(col, Math.min(1, alpha + 0.15));
-      mapCtx.fill();
-      // Callsign labels for a subset (newest first) to avoid clutter
-      if (!perfMode && drawn < 28) {
-        mapCtx.font = `600 ${8.5 * dpr}px JetBrains Mono, monospace`;
-        mapCtx.fillStyle = hexAlpha(col, 0.9);
-        mapCtx.fillText(s.call || s.dx || '', p[0] + 5 * dpr, p[1] - 4 * dpr);
-      }
-    }
-    // Spotter end (smaller, dimmer)
-    if (spLL) {
-      const sp = projection(spLL);
-      if (sp) {
-        mapCtx.beginPath();
-        mapCtx.arc(sp[0], sp[1], 1.8 * dpr, 0, Math.PI * 2);
-        mapCtx.fillStyle = hexAlpha(col, alpha * 0.45);
-        mapCtx.fill();
-      }
-    }
-    drawn++;
-  }
+  // Other stations / DX cluster paths hidden on globe — only home QTH is shown.
+  // (Cluster data still feeds the activity panel, skip DX list, and azimuthal map.)
 
   drawTrackedSats();
   drawMoon();
