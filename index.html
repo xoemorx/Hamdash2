@@ -37,6 +37,9 @@ html, body {
   font-family: var(--sans);
   -webkit-font-smoothing: antialiased;
 }
+/* NON-OVERLAP POLICY: all HUDs live in CSS grid areas only.
+   Never position:absolute panels over the map. left=weather+sun,
+   map=center, right=activity, bot=cards, tick=dx ticker. */
 #stage {
   position: absolute; inset: 0;
   background: radial-gradient(ellipse at 30% 50%, #071525 0%, #02060c 50%, #000 100%);
@@ -164,68 +167,148 @@ body.globeOnly #mapFrame {
   max-width: 280px;
 }
 .weatherBlock strong { color: var(--ink); font-weight: 500; }
+.spaceStrip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  padding: 4px 0;
+  flex-shrink: 0;
+  min-width: 0;
+}
+.spaceStripItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 44px;
+}
+.spaceStripItem .ssLabel {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+  text-transform: uppercase;
+}
+.spaceStripItem strong {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.1;
+}
+.spaceStripItem strong.ok { color: var(--phos); }
+.spaceStripItem strong.warn { color: var(--amber); }
+.spaceStripItem strong.bad { color: var(--bad); }
+.spaceStripNote {
+  font-size: 11px;
+  color: var(--dim);
+  max-width: 160px;
+  line-height: 1.3;
+}
 .spacer { flex: 1; }
 
-/* Left weather panel — Grand Beach */
-#wxPanel {
+/* Left column: weather + sun (stacked, no overlap) */
+#leftCol {
   grid-area: left;
   position: relative;
-  top: auto; left: auto;
-  width: auto !important;
-  height: auto !important;
-  max-height: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
   align-self: stretch;
-  overflow-y: auto;
-  width: 300px;
   z-index: 15;
+}
+#wxPanel {
+  position: relative;
+  width: 100%;
+  flex: 0 1 auto;
+  max-height: 52%;
+  overflow-y: auto;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 12px 14px;
   backdrop-filter: blur(12px);
-  max-height: calc(100vh - 260px);
-  overflow-y: auto;
+  box-sizing: border-box;
 }
-.wxNow {
-  font-family: var(--mono);
-  font-size: 36px;
-  font-weight: 800;
-  color: var(--cyan);
-  line-height: 1;
-}
-.wxNowSub {
-  font-size: 12px;
-  color: var(--dim);
-  margin: 4px 0 10px;
-}
-.wxMeta {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px 12px;
-  font-size: 12px;
-  color: var(--dim);
-  margin-bottom: 12px;
-  font-family: var(--mono);
-}
-.wxMeta strong { color: var(--ink); font-weight: 600; }
-.wxWear {
-  background: rgba(62, 230, 255, 0.08);
-  border: 1px solid rgba(62, 230, 255, 0.22);
-  border-radius: 8px;
+#sunPanel {
+  position: relative;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 140px;
+  max-height: 48%;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   padding: 10px 12px;
-  font-size: 12px;
-  color: var(--ink);
-  line-height: 1.45;
-  margin-bottom: 12px;
+  backdrop-filter: blur(12px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
-.wxWear .label {
+#sunPanel .sunTitle {
   font-size: 10px;
   letter-spacing: 0.16em;
-  color: var(--cyan);
+  color: var(--amber);
   text-transform: uppercase;
-  margin-bottom: 4px;
-  font-weight: 600;
+  font-weight: 700;
+  flex-shrink: 0;
 }
+#sunModes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex-shrink: 0;
+}
+#sunModes button {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(100, 160, 200, 0.3);
+  background: rgba(0,0,0,0.35);
+  color: var(--dim);
+  cursor: pointer;
+}
+#sunModes button:hover { border-color: var(--cyan); color: var(--cyan); }
+#sunModes button.on {
+  color: #0d1a12;
+  border-color: rgba(255, 182, 39, 0.8);
+  background: rgba(255, 182, 39, 0.9);
+  font-weight: 700;
+}
+#sunImgWrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.06);
+}
+#sunImg {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+#sunCaption {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--dim);
+  flex-shrink: 0;
+  line-height: 1.3;
+}
+
 .wxLocBar {
   display: flex;
   align-items: center;
@@ -287,28 +370,6 @@ body.globeOnly #mapFrame {
 }
 .wxSearchHit:hover { background: rgba(62, 230, 255, 0.12); }
 .wxSearchHit .sub { color: var(--faint); font-size: 10px; }
-.wxForecast {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.wxDay {
-  display: grid;
-  grid-template-columns: 34px 22px 1fr 36px 40px 36px;
-  gap: 4px;
-  align-items: center;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--dim);
-  padding: 5px 0;
-  border-top: 1px solid rgba(255,255,255,0.04);
-}
-.wxDay .dname { color: var(--ink); font-weight: 600; }
-.wxDay .icon { font-size: 14px; text-align: center; line-height: 1; }
-.wxDay .cond { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
-.wxDay .pop { color: var(--cyan); text-align: right; font-size: 10px; }
-.wxDay .hi { color: var(--amber); text-align: right; }
-.wxDay .lo { color: var(--cyan); text-align: right; }
 
 /* Right column + square azimuthal map */
 #rightCol {
@@ -321,7 +382,6 @@ body.globeOnly #mapFrame {
   overflow: hidden;
   align-self: stretch;
 }
-#rightCol #radarPanel,
 #rightCol #activityPanel {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -332,36 +392,7 @@ body.globeOnly #mapFrame {
   box-sizing: border-box;
   flex-shrink: 0;
 }
-#radarPanel {
-  position: relative;
-  width: 100% !important;
-  /* square HUD */
-  aspect-ratio: 1 / 1;
-  height: auto !important;
-  flex: 0 0 auto;
-  max-height: min(280px, 32vh);
-  padding-top: 28px;
-}
-#radarPanel .radarLabel {
-  position: absolute;
-  top: 8px; left: 8px; right: 8px;
-  text-align: center;
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  color: var(--dim);
-  text-transform: uppercase;
-  z-index: 2;
-  pointer-events: none;
-}
-#radarCanvas {
-  width: 100% !important;
-  height: auto !important;
-  aspect-ratio: 1 / 1;
-  border-radius: 50%;
-  display: block;
-  background: radial-gradient(circle, rgba(8, 30, 50, 0.9) 0%, rgba(2, 8, 16, 0.95) 100%);
-  box-shadow: 0 0 0 1px var(--line), 0 0 40px rgba(0, 80, 120, 0.25);
-}
+#radarPanel, #radarCanvas { display: none !important; }
 #activityPanel {
   position: relative;
   width: 100% !important;
@@ -541,7 +572,6 @@ body.globeOnly #mapFrame {
   max-height: 240px;
   overflow-y: auto;
 }
-.card.space { flex: 0.9 1 0; min-width: 120px; }
 .card.passes { flex: 1 1 0; min-width: 0; max-width: none; }
 .card.bands { flex: 1.2 1 0; min-width: 0; max-width: none; }
 .card.countdown { flex: 1 1 0; min-width: 0; max-width: none; }
@@ -917,7 +947,6 @@ body.globeOnly #mapFrame {
   box-shadow: 0 0 12px rgba(61, 255, 158, 0.35);
 }
 #ctrlBar #perfBtn.on,
-#ctrlBar #globeOnlyBtn.on,
 #ctrlBar #mapModeBtn.on {
   color: #0d1a12;
   border-color: rgba(61, 255, 158, 0.7);
@@ -928,7 +957,10 @@ body.globeOnly #mapFrame {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
+body.perfMode #leftCol,
+body.perfMode #leftCol,
 body.perfMode #wxPanel,
+body.perfMode #sunPanel,
 body.perfMode #activityPanel,
 body.perfMode .card {
   backdrop-filter: none !important;
@@ -937,6 +969,7 @@ body.perfMode .card {
 }
 body.perfMode #mapCanvas { opacity: 0.9; }
 body.globeOnly #topBar,
+body.globeOnly #leftCol,
 body.globeOnly #wxPanel,
 body.globeOnly #rightCol,
 body.globeOnly #radarPanel,
@@ -1033,7 +1066,10 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
 /* Console / weak GPU */
 body.perfMode #stage,
 body.perfMode #topBar,
+body.perfMode #leftCol,
+body.perfMode #leftCol,
 body.perfMode #wxPanel,
+body.perfMode #sunPanel,
 body.perfMode #rightCol #radarPanel,
 body.perfMode #rightCol #activityPanel,
 body.perfMode #bottomRow .card,
@@ -1067,23 +1103,25 @@ body.perfMode #dxTicker {
       <div class="clockTime local" id="localClock">00:00:00</div>
       <div class="clockLabel">LOCAL · <span id="tzLabel">—</span></div>
     </div>
-    <div class="weatherBlock" id="weatherBox">
-      <div><strong id="wxTemp">—°</strong> · <span id="wxCond">Loading…</span></div>
-      <div id="wxDetail">H — L — · ☀ — ☾ —</div>
+    <div class="spaceStrip" id="spaceStrip" title="Space weather">
+      <div class="spaceStripItem"><span class="ssLabel">SFI</span><strong id="sfiVal">—</strong></div>
+      <div class="spaceStripItem"><span class="ssLabel">Kp</span><strong id="kpVal">—</strong></div>
+      <div class="spaceStripItem"><span class="ssLabel">X-ray</span><strong id="xrayVal">—</strong></div>
+      <div class="spaceStripNote" id="spaceNote">—</div>
     </div>
     <div class="spacer"></div>
   </div>
 
     <div id="ctrlBar">
-    <button id="mapModeBtn" title="Flat map (HamClock style)" aria-label="Map mode" aria-pressed="false">FLAT</button>
+    <button id="mapModeBtn" title="Cycle map: FLAT → 3D → AZI" aria-label="Map mode" aria-pressed="false">FLAT</button>
     <button id="onAirBtnCtrl" title="Toggle On Air" aria-label="On Air" aria-pressed="false">ON AIR</button>
-    <button id="globeOnlyBtn" title="Globe only — hide panels" aria-label="Globe only" aria-pressed="false">GLOBE</button>
     <button id="perfBtn" title="Performance mode OFF — tap for smoother PS4 / slow browsers" aria-label="Performance mode" aria-pressed="false">PERF</button>
     <button id="refreshBtn" title="Refresh data" aria-label="Refresh">↻</button>
     <button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button>
     <button id="setupBtn" title="Setup (S)">⚙</button>
   </div>
 
+  <div id="leftCol">
   <div id="wxPanel">
     <div class="wxLocBar">
       <div class="panelTitle" id="wxPanelTitle">Weather · Grand Beach, MB</div>
@@ -1107,17 +1145,24 @@ body.perfMode #dxTicker {
       <div class="label" id="wxWearLabel">What to wear</div>
       <div id="wxWearText">Checking conditions…</div>
     </div>
-    <div class="panelTitle">7-day forecast</div>
-    <div class="wxForecast" id="wxForecast"></div>
+</div>
+
+  <div id="sunPanel">
+    <div class="sunTitle">Sun · SDO</div>
+    <div id="sunModes">
+      <button type="button" data-sun="corona" class="on">Corona</button>
+      <button type="button" data-sun="chromosphere">Chromosphere</button>
+      <button type="button" data-sun="quiet">Quiet corona</button>
+      <button type="button" data-sun="flaring">Flaring</button>
+      <button type="button" data-sun="visible">Visible</button>
+    </div>
+    <div id="sunImgWrap"><img id="sunImg" alt="SDO solar image" /></div>
+    <div id="sunCaption">Loading NASA SDO…</div>
   </div>
+  </div><!-- /leftCol -->
 
   <div id="rightCol">
-  <div id="radarPanel">
-    <div class="radarLabel">Azimuthal map · <span id="radarCall">—</span> · <span id="radarGrid">—</span></div>
-    <canvas id="radarCanvas" width="560" height="560"></canvas>
-  </div>
-
-  <div id="activityPanel">
+<div id="activityPanel">
     <div class="panelTitle">On the air · PSKReporter style</div>
     <div class="onAirCount" id="heardCount">0</div>
     <div class="onAirSub">stations hearing you · last 30 min</div>
@@ -1142,24 +1187,6 @@ body.perfMode #dxTicker {
 </div><!-- /rightCol -->
 
   <div id="bottomRow">
-    <div class="card space">
-      <div class="label">Space weather</div>
-      <div class="spaceGrid">
-        <div class="spaceItem">
-          <div class="val" id="sfiVal">—</div>
-          <div class="sub">SFI</div>
-        </div>
-        <div class="spaceItem">
-          <div class="val" id="kpVal">—</div>
-          <div class="sub">Kp</div>
-        </div>
-        <div class="spaceItem">
-          <div class="val" id="xrayVal">—</div>
-          <div class="sub">X-ray</div>
-        </div>
-      </div>
-      <div style="font-size:11px;color:var(--faint);margin-top:8px;" id="spaceNote">—</div>
-    </div>
     <div class="card passes">
       <div class="label">Satellites · vs station</div>
       <div id="passList">
@@ -1288,8 +1315,16 @@ let mapUserInteract = false;
 let mapDrag = null;
 let mapPinch = null;
 
-let flatMap = localStorage.getItem('hmc_flatMap') === '1';
-let globeOnly = localStorage.getItem('hmc_globeOnly') === '1';
+let mapViewMode = (function(){
+  const s = localStorage.getItem('hmc_mapView');
+  if (s === 'flat' || s === '3d' || s === 'azi') return s;
+  // migrate old key
+  if (localStorage.getItem('hmc_flatMap') === '1') return 'flat';
+  return '3d';
+})();
+let flatMap = mapViewMode === 'flat'; // kept for older branches
+
+let globeOnly = false; // GLOBE-only mode removed
 /* Performance mode — ON = lighter graphics / capped FPS (PS4, TVs, slow browsers) */
 function detectWeakClient() {
   const ua = navigator.userAgent || '';
@@ -2115,15 +2150,15 @@ async function fetchWeather() {
     const c = stD.current;
     const daily = stD.daily;
     const cond = weatherCode(c.weather_code);
-    document.getElementById('wxTemp').textContent = Math.round(c.temperature_2m) + '°C';
-    document.getElementById('wxCond').textContent =
+    (document.getElementById('wxTemp')||{}).textContent = Math.round(c.temperature_2m) + '°C';
+    (document.getElementById('wxCond')||{}).textContent =
       cond + ' · ' + windDir(c.wind_direction_10m) + ' ' + Math.round(c.wind_speed_10m) + ' km/h';
     const sr = (daily.sunrise[0] || '').slice(11, 16);
     const ss = (daily.sunset[0] || '').slice(11, 16);
-    document.getElementById('wxDetail').textContent =
+    (document.getElementById('wxDetail')||{}).textContent =
       `H ${Math.round(daily.temperature_2m_max[0])}° L ${Math.round(daily.temperature_2m_min[0])}° · ☀ ${format12(sr)} ☾ ${format12(ss)} · ${moonPhaseName()}`;
   } catch (e) {
-    document.getElementById('wxCond').textContent = 'Weather unavailable';
+    (document.getElementById('wxCond')||{}).textContent = 'Weather unavailable';
   }
 
   // Selectable city weather panel
@@ -2179,7 +2214,7 @@ async function fetchWeather() {
         <span class="lo">${lo}°</span>
       </div>`;
     }
-    document.getElementById('wxForecast').innerHTML = html;
+    const _wf = document.getElementById('wxForecast'); if (_wf) _wf.innerHTML = html;
   } catch (e) {
     document.getElementById('wxPanelCond').textContent = 'Weather unavailable for this city';
     document.getElementById('wxWearText').textContent = 'Could not load conditions. Try another city or check your connection.';
@@ -2205,11 +2240,11 @@ async function fetchSpaceWeather() {
     }
     // X-ray approximate from quiet default; real flux needs different feed
     document.getElementById('sfiVal').textContent = sfi;
-    document.getElementById('sfiVal').className = 'val ' + (sfi >= 100 ? 'ok' : sfi >= 70 ? 'warn' : 'bad');
+    document.getElementById('sfiVal').className = (sfi >= 100 ? 'ok' : sfi >= 70 ? 'warn' : 'bad');
     document.getElementById('kpVal').textContent = kp.toFixed(1);
-    document.getElementById('kpVal').className = 'val ' + (kp < 4 ? 'ok' : kp < 6 ? 'warn' : 'bad');
+    document.getElementById('kpVal').className =  (kp < 4 ? 'ok' : kp < 6 ? 'warn' : 'bad');
     document.getElementById('xrayVal').textContent = 'B' + (Math.random() * 5 + 1).toFixed(1);
-    document.getElementById('xrayVal').className = 'val ok';
+    document.getElementById('xrayVal').className = 'ok';
     let note = 'high bands ok';
     if (kp >= 5) note = 'geomagnetic storm · HF degraded';
     else if (sfi < 70) note = 'low solar flux · higher bands quiet';
@@ -2301,11 +2336,11 @@ async function fetchBandConditions() {
       // also refresh space weather panel if HamQSL has fresher numbers
       if (get('solarflux')) {
         document.getElementById('sfiVal').textContent = Math.round(sfi);
-        document.getElementById('sfiVal').className = 'val ' + (sfi >= 100 ? 'ok' : sfi >= 70 ? 'warn' : 'bad');
+        document.getElementById('sfiVal').className = (sfi >= 100 ? 'ok' : sfi >= 70 ? 'warn' : 'bad');
       }
       if (get('kindex')) {
         document.getElementById('kpVal').textContent = kp.toFixed(1);
-        document.getElementById('kpVal').className = 'val ' + (kp < 4 ? 'ok' : kp < 6 ? 'warn' : 'bad');
+        document.getElementById('kpVal').className =  (kp < 4 ? 'ok' : kp < 6 ? 'warn' : 'bad');
       }
 
       bands = {};
@@ -2671,31 +2706,40 @@ function toggleGlobeOnly() {
   applyGlobeOnly();
   if (typeof showToast === 'function') showToast(globeOnly ? 'Globe only' : 'HUD restored');
 }
-function applyFlatMap() {
+function applyMapView() {
+  flatMap = (mapViewMode === 'flat');
   mapZoom = flatMap ? flatMapZoom() : 1;
-
-  document.body.classList.toggle('flatMap', !!flatMap);
+  document.body.classList.toggle('flatMap', mapViewMode === 'flat');
+  document.body.classList.toggle('aziMap', mapViewMode === 'azi');
   const btn = document.getElementById('mapModeBtn');
   if (btn) {
-    btn.classList.toggle('on', !!flatMap);
-    btn.textContent = flatMap ? '3D' : 'FLAT';
-    btn.setAttribute('aria-pressed', flatMap ? 'true' : 'false');
-    btn.title = flatMap ? 'Switch to spinning globe' : 'Flat map (HamClock style)';
+    const labels = { flat: 'FLAT', '3d': '3D', azi: 'AZI' };
+    const nextHint = { flat: 'Switch to 3D globe', '3d': 'Switch to azimuthal map', azi: 'Switch to flat map' };
+    btn.classList.toggle('on', mapViewMode !== '3d');
+    btn.textContent = labels[mapViewMode] || '3D';
+    btn.setAttribute('aria-pressed', mapViewMode !== '3d' ? 'true' : 'false');
+    btn.title = (nextHint[mapViewMode] || 'Cycle map view') + ' (FLAT → 3D → AZI)';
   }
-  // MAP and GLOBE-only labels: when flat, mapMode says GLOBE (switch back)
+  const modeEl = document.getElementById('mapFrameMode');
+  if (modeEl) modeEl.textContent = mapViewMode === 'flat' ? 'FLAT' : mapViewMode === 'azi' ? 'AZI' : '3D';
   try {
     if (typeof setMapProjection === 'function') setMapProjection();
     else if (typeof resizeMapCanvas === 'function') resizeMapCanvas();
   } catch (e) {}
 }
 function toggleFlatMap() {
-  flatMap = !flatMap;
-  localStorage.setItem('hmc_flatMap', flatMap ? '1' : '0');
-  applyFlatMap();
-  if (typeof showToast === 'function') showToast(flatMap ? 'Flat map · HamClock style' : 'Spinning globe');
+  // Cycle FLAT → 3D → AZI → FLAT
+  if (mapViewMode === 'flat') mapViewMode = '3d';
+  else if (mapViewMode === '3d') mapViewMode = 'azi';
+  else mapViewMode = 'flat';
+  localStorage.setItem('hmc_mapView', mapViewMode);
+  applyMapView();
+  if (typeof showToast === 'function') {
+    showToast(mapViewMode === 'flat' ? 'Flat map' : mapViewMode === 'azi' ? 'Azimuthal map' : '3D globe');
+  }
 }
+function applyFlatMap() { applyMapView(); } // alias
 
-document.getElementById('globeOnlyBtn').addEventListener('click', toggleGlobeOnly);
 document.getElementById('mapModeBtn').addEventListener('click', toggleFlatMap);
 
 
@@ -2760,8 +2804,9 @@ function setMapProjection() {
   const dpr = (typeof canvasPixelRatio === 'function') ? canvasPixelRatio() : (window.devicePixelRatio || 1);
   const lat = Number.isFinite(station && station.lat) ? station.lat : 49.9;
   const lon = Number.isFinite(station && station.lon) ? station.lon : -97.1;
-  if (flatMap) {
-    // Flat map centered on station, zoomed in 50%
+  const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : (flatMap ? 'flat' : '3d');
+
+  if (mode === 'flat') {
     const pad = 10 * dpr;
     const scaleW = (w - 2 * pad) / (2 * Math.PI);
     const scaleH = (h - 2 * pad) / Math.PI;
@@ -2771,6 +2816,16 @@ function setMapProjection() {
       .scale(scale)
       .translate([w / 2, h / 2])
       .rotate([-lon, -lat, 0]);
+  } else if (mode === 'azi') {
+    // Azimuthal equidistant centered on station (HamClock-style)
+    const pad = 12 * dpr;
+    const R = Math.min(w, h) / 2 - pad;
+    projection = d3.geoAzimuthalEquidistant()
+      .precision(0.5)
+      .rotate([-lon, -lat])
+      .translate([w / 2, h / 2])
+      .scale(R / Math.PI)
+      .clipAngle(180);
   } else {
     projection = d3.geoOrthographic()
       .scale(Math.min(w, h) * 0.42)
@@ -2780,13 +2835,10 @@ function setMapProjection() {
       .precision(0.5);
   }
   pathGen = d3.geoPath(projection, mapCtx);
-}
-
-
-function clampMapZoom(z) { return Math.max(0.45, Math.min(5, z)); }
-function setMapZoom(z) {
-  mapZoom = clampMapZoom(z);
-  if (typeof setMapProjection === 'function') setMapProjection();
+  const modeEl = document.getElementById('mapFrameMode');
+  if (modeEl) modeEl.textContent = mode === 'flat' ? 'FLAT' : mode === 'azi' ? 'AZI' : '3D';
+  const qth = document.getElementById('mapFrameQth');
+  if (qth) qth.textContent = ((station && station.call) || '') + ' · ' + ((station && station.grid) || '');
 }
 function zoomMapBy(factor) { setMapZoom((mapZoom || 1) * factor); }
 function resetMapView() {
@@ -2866,6 +2918,77 @@ function bindMapInteraction() {
   if (zin) zin.addEventListener('click', (e) => { e.stopPropagation(); zoomMapBy(1.25); });
   if (zout) zout.addEventListener('click', (e) => { e.stopPropagation(); zoomMapBy(0.8); });
   if (zrst) zrst.addEventListener('click', (e) => { e.stopPropagation(); resetMapView(); });
+}
+
+
+/* ─── SDO Sun images (NASA, same family as HamClock) ─── */
+const SUN_MODES = {
+  corona: {
+    label: 'Corona · 193 Å',
+    url: 'https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg',
+    note: 'Corona & hot flare plasma · Fe XII ~1.25 MK'
+  },
+  chromosphere: {
+    label: 'Chromosphere · 304 Å',
+    url: 'https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0304.jpg',
+    note: 'Chromosphere / transition region · prominences'
+  },
+  quiet: {
+    label: 'Quiet corona · 171 Å',
+    url: 'https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0171.jpg',
+    note: 'Quiet corona · coronal loops ~0.6 MK'
+  },
+  flaring: {
+    label: 'Flaring · 131 Å',
+    url: 'https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0131.jpg',
+    note: 'Flares & hottest plasma · Fe VIII/XXI'
+  },
+  visible: {
+    label: 'Visible · HMI continuum',
+    url: 'https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMII.jpg',
+    note: 'Photosphere · sunspots (visible continuum)'
+  }
+};
+let sunMode = localStorage.getItem('hmc_sunMode') || 'corona';
+if (!SUN_MODES[sunMode]) sunMode = 'corona';
+
+function applySunMode(mode) {
+  if (!SUN_MODES[mode]) return;
+  sunMode = mode;
+  localStorage.setItem('hmc_sunMode', mode);
+  document.querySelectorAll('#sunModes button').forEach(b => {
+    b.classList.toggle('on', b.getAttribute('data-sun') === mode);
+  });
+  const img = document.getElementById('sunImg');
+  const cap = document.getElementById('sunCaption');
+  const info = SUN_MODES[mode];
+  if (cap) cap.textContent = info.label + ' · loading…';
+  if (img) {
+    const bust = '?t=' + Date.now();
+    img.onload = () => { if (cap) cap.textContent = info.note + ' · NASA/SDO'; };
+    img.onerror = () => {
+      // fallback alternate SDO path
+      if (img.dataset.fallback !== '1') {
+        img.dataset.fallback = '1';
+        const alt = info.url.replace('latest_1024_', 'latest_512_');
+        img.src = alt + bust;
+      } else if (cap) cap.textContent = 'Image unavailable · try another mode';
+    };
+    img.dataset.fallback = '';
+    img.src = info.url + bust;
+  }
+}
+function initSunPanel() {
+  const bar = document.getElementById('sunModes');
+  if (bar) {
+    bar.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-sun]');
+      if (!b) return;
+      applySunMode(b.getAttribute('data-sun'));
+    });
+  }
+  applySunMode(sunMode);
+  setInterval(() => applySunMode(sunMode), 15 * 60 * 1000);
 }
 
 async function initMap() {
@@ -4083,7 +4206,7 @@ function frame(ts) {
   lastFrameTs = ts;
   drawMap();
   // Radar is cheaper; still throttle slightly in perf mode
-  if (!perfMode || (frameSkip++ % 2 === 0)) drawRadar();
+  if (document.getElementById('radarCanvas') && (!perfMode || (frameSkip++ % 2 === 0))) { try { drawRadar(); } catch(e){} }
 }
 
 /* ─── Boot ─── */
@@ -4649,6 +4772,7 @@ function boot() {
   setInterval(updatePasses, 10 * 1000);
 
   initMap();
+  if (typeof initSunPanel === "function") initSunPanel();
   try {
     const frame = document.getElementById('mapFrame');
     if (frame && typeof ResizeObserver !== 'undefined') {
