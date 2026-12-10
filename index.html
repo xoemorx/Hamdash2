@@ -756,26 +756,49 @@ html, body {
 #saveBtn:active { transform: scale(0.98); }
 
 /* Setup + fullscreen + performance */
-#setupBtn, #fsBtn, #perfBtn, #refreshBtn {
-  position: absolute;
-  top: 18px;
-  z-index: 30;
-  background: transparent;
-  border: 1px solid var(--line);
+/* Unified control strip — top right */
+#ctrlBar {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 50;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(8, 14, 22, 0.55);
+  border: 1px solid rgba(100, 160, 200, 0.22);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+#ctrlBar button {
+  position: static;
+  width: auto;
+  min-width: 36px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(100, 160, 200, 0.35);
+  background: rgba(8, 14, 22, 0.55);
   color: var(--dim);
-  width: 36px; height: 36px;
-  border-radius: 8px;
   cursor: pointer;
-  font-size: 16px;
-  display: flex; align-items: center; justify-content: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-family: var(--mono);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  backdrop-filter: none;
   transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
-#setupBtn { right: 24px; }
-#fsBtn { right: 68px; }
-#refreshBtn { right: 112px; font-size: 15px; }
-#perfBtn { right: 156px; font-size: 11px; font-family: var(--mono); font-weight: 700; letter-spacing: 0.02em; }
-#setupBtn:hover, #fsBtn:hover, #perfBtn:hover, #refreshBtn:hover { color: var(--cyan); border-color: var(--cyan); }
-#perfBtn.on {
+#ctrlBar button:hover { color: var(--cyan); border-color: var(--cyan); }
+#ctrlBar #setupBtn, #ctrlBar #fsBtn, #ctrlBar #refreshBtn { font-size: 15px; min-width: 34px; padding: 0 8px; }
+#ctrlBar #perfBtn.on,
+#ctrlBar #globeOnlyBtn.on,
+#ctrlBar #mapModeBtn.on {
   color: #0d1a12;
   border-color: rgba(61, 255, 158, 0.7);
   background: rgba(61, 255, 158, 0.85);
@@ -793,6 +816,17 @@ body.perfMode .card {
   box-shadow: none !important;
 }
 body.perfMode #mapCanvas { opacity: 0.9; }
+body.globeOnly #topBar,
+body.globeOnly #wxPanel,
+body.globeOnly #radarPanel,
+body.globeOnly #activityPanel,
+body.globeOnly #bottomRow,
+body.globeOnly #satHud,
+body.globeOnly #roadsterHud,
+body.globeOnly #dxTicker,
+body.globeOnly #countdownPanel { display: none !important; }
+body.flatMap #mapCanvas { /* flat map fills viewport */ }
+
 
 /* Map arcs / spots overlay handled in canvas */
 
@@ -915,12 +949,9 @@ body.perfMode #mapCanvas { opacity: 0.9; }
   .clockBlock { min-width: 0; }
   .weatherBlock { max-width: 100%; flex: 1 1 100%; font-size: 12px; }
   .spacer { display: none; }
-  #setupBtn { top: 8px; right: 10px; }
-  #fsBtn { top: 8px; right: 52px; }
-  #perfBtn { top: 8px; right: 130px; }
-  #refreshBtn { top: 8px; right: 94px; }
-
-  #wxPanel,
+  #ctrlBar { top: 8px; right: 8px; gap: 4px; padding: 3px; }
+  #ctrlBar button { height: 28px; min-width: 30px; font-size: 10px; padding: 0 7px; }
+#wxPanel,
   #radarPanel,
   #activityPanel,
   #bottomRow {
@@ -983,48 +1014,6 @@ body.perfMode #mapCanvas { opacity: 0.9; }
   .wxNow { font-size: 28px; }
   #radarPanel { width: min(180px, 65vw) !important; }
 }
-
-.wxBarBtns { display: flex; gap: 6px; align-items: center; }
-#wxPanel.wxMin #wxForecastBlock,
-#wxPanel.wxMin .wxMeta,
-#wxPanel.wxMin .wxWear,
-#wxPanel.wxMin .wxSearchWrap { display: none !important; }
-#wxPanel.wxMin .wxNow { font-size: 22px; margin: 4px 0 2px; }
-#wxPanel.wxMin .wxNowSub { margin-bottom: 0; }
-#wxMinBtn { min-width: 28px; padding: 2px 8px; }
-
-/* Globe-only mode: hide all HUD panels, keep canvas + corner toggles */
-body.globeOnly #topBar,
-body.globeOnly #wxPanel,
-body.globeOnly #radarPanel,
-body.globeOnly #activityPanel,
-body.globeOnly #bottomRow,
-body.globeOnly #satHud,
-body.globeOnly #starmanHud,
-body.globeOnly #countdownPanel,
-body.globeOnly #celestialPanel { display: none !important; }
-body.globeOnly #mapCanvas { z-index: 1; }
-#globeOnlyBtn {
-  position: fixed; top: 14px; right: 14px; z-index: 50;
-  background: rgba(8, 14, 22, 0.72); border: 1px solid rgba(100, 160, 200, 0.35);
-  color: var(--dim); font-family: var(--mono); font-size: 11px; font-weight: 700;
-  letter-spacing: 0.04em; padding: 6px 10px; border-radius: 6px; cursor: pointer;
-  backdrop-filter: blur(8px);
-}
-#globeOnlyBtn:hover { color: var(--cyan); border-color: var(--cyan); }
-#globeOnlyBtn.on { color: var(--green); border-color: var(--green); }
-#perfBtn { right: 210px; }
-#refreshBtn { right: 158px; }
-#fsBtn { right: 106px; }
-#setupBtn { right: 54px; }
-@media (max-width: 900px) {
-  #globeOnlyBtn { top: 8px; right: 8px; font-size: 10px; padding: 5px 8px; }
-  #perfBtn { right: 180px; }
-  #refreshBtn { right: 136px; }
-  #fsBtn { right: 92px; }
-  #setupBtn { right: 48px; }
-}
-
 </style>
 </head>
 <body>
@@ -1052,19 +1041,19 @@ body.globeOnly #mapCanvas { z-index: 1; }
     <div class="spacer"></div>
   </div>
 
-  <button id="globeOnlyBtn" title="Globe only — hide all panels" aria-label="Globe only">GLOBE</button>
-  <button id="perfBtn" title="Performance mode OFF — tap for smoother PS4 / slow browsers" aria-label="Performance mode">PERF</button>
-  <button id="refreshBtn" title="Refresh data (weather, bands, sats)" aria-label="Refresh">↻</button>
-  <button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button>
-  <button id="setupBtn" title="Setup (S)">⚙</button>
+    <div id="ctrlBar">
+    <button id="mapModeBtn" title="Flat map (HamClock style)" aria-label="Map mode" aria-pressed="false">FLAT</button>
+    <button id="globeOnlyBtn" title="Globe only — hide panels" aria-label="Globe only" aria-pressed="false">GLOBE</button>
+    <button id="perfBtn" title="Performance mode OFF — tap for smoother PS4 / slow browsers" aria-label="Performance mode" aria-pressed="false">PERF</button>
+    <button id="refreshBtn" title="Refresh data" aria-label="Refresh">↻</button>
+    <button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button>
+    <button id="setupBtn" title="Setup (S)">⚙</button>
+  </div>
 
   <div id="wxPanel">
     <div class="wxLocBar">
       <div class="panelTitle" id="wxPanelTitle">Weather · Grand Beach, MB</div>
-      <div class="wxBarBtns">
-        <button type="button" class="wxChangeBtn" id="wxMinBtn" title="Minimize forecast">▾</button>
-        <button type="button" class="wxChangeBtn" id="wxChangeBtn" title="Change city">Change</button>
-      </div>
+      <button type="button" class="wxChangeBtn" id="wxChangeBtn" title="Change city">Change</button>
     </div>
     <div class="wxSearchWrap" id="wxSearchWrap">
       <input type="text" id="wxCityInput" placeholder="City name (e.g. Tokyo, London, Winnipeg)" autocomplete="off" />
@@ -1084,10 +1073,8 @@ body.globeOnly #mapCanvas { z-index: 1; }
       <div class="label" id="wxWearLabel">What to wear</div>
       <div id="wxWearText">Checking conditions…</div>
     </div>
-    <div id="wxForecastBlock">
-      <div class="panelTitle">7-day forecast</div>
-      <div class="wxForecast" id="wxForecast"></div>
-    </div>
+    <div class="panelTitle">7-day forecast</div>
+    <div class="wxForecast" id="wxForecast"></div>
   </div>
 
   <div id="radarPanel">
@@ -1116,8 +1103,7 @@ body.globeOnly #mapCanvas { z-index: 1; }
     </div>
     <div class="bandBar" id="bandBar"></div>
     <div class="bandLegend" id="bandLegend"></div>
-
-  </div>
+</div>
 
   <div id="bottomRow">
     <div class="card rig">
@@ -1189,11 +1175,7 @@ body.globeOnly #mapCanvas { z-index: 1; }
         </div>
       </div>
     </div>
-    <div class="card celestial">
-      <div class="label">Upcoming celestial</div>
-      <div class="celList" id="celList">
-        <div class="celRow"><span class="when">…</span><span class="what">Loading…</span></div>
-      </div>
+
     </div>
   </div>
 
@@ -1277,6 +1259,8 @@ let wxLoc = loadWxLoc();
 let station = loadStation();
 let onAir = false;
 let mapRotation = 0;
+let flatMap = localStorage.getItem('hmc_flatMap') === '1';
+let globeOnly = localStorage.getItem('hmc_globeOnly') === '1';
 /* Performance mode — ON = lighter graphics / capped FPS (PS4, TVs, slow browsers) */
 function detectWeakClient() {
   const ua = navigator.userAgent || '';
@@ -1333,8 +1317,7 @@ function refreshAllData() {
     if (typeof fetchRoadsterJpl === 'function') fetchRoadsterJpl();
     if (typeof updateSatPanel === 'function') updateSatPanel();
   if (typeof fetchPskReporter === 'function') fetchPskReporter();
-    if (typeof renderCelestial === 'function') renderCelestial();
-    if (typeof tickCountdown === 'function') tickCountdown();
+      if (typeof tickCountdown === 'function') tickCountdown();
     if (typeof drawMap === 'function') drawMap();
     if (typeof drawRadar === 'function') drawRadar();
   } catch (e) {}
@@ -1556,55 +1539,31 @@ async function fetchPskReporter() {
     return;
   }
   if (sub) sub.textContent = 'querying PSKReporter for ' + call + '…';
-  try {
-    // PSKReporter has no CORS headers. JSONP (callback=) works from the browser
-    // and rronly=1 keeps the payload tiny (reports only, no worldwide receiver dump).
-    const data = await new Promise((resolve, reject) => {
-      const cb = 'pskCb' + Date.now() + Math.floor(Math.random()*1000);
-      let done = false;
-      const finish = (fn, arg) => {
-        if (done) return;
-        done = true;
-        try { delete window[cb]; } catch (e) {}
-        if (script && script.parentNode) script.parentNode.removeChild(script);
-        clearTimeout(timer);
-        fn(arg);
-      };
-      window[cb] = (payload) => finish(resolve, payload);
-      const script = document.createElement('script');
-      script.async = true;
-      script.src = 'https://retrieve.pskreporter.info/query?senderCallsign=' +
-        encodeURIComponent(call) +
-        '&flowStartSeconds=-1800&rronly=1&callback=' + encodeURIComponent(cb) +
-        '&appcontact=ham-mission-control';
-      script.onerror = () => finish(reject, new Error('PSK JSONP network error'));
-      const timer = setTimeout(() => finish(reject, new Error('PSK JSONP timeout')), 15000);
-      document.head.appendChild(script);
-    });
 
-    const nodes = (data && data.receptionReport) ? data.receptionReport : [];
-    const arr = Array.isArray(nodes) ? nodes : (nodes ? [nodes] : []);
+  function applyReports(arr) {
     const seen = new Set();
     const list = [];
-    arr.forEach(n => {
-      const rx = String(n.receiverCallsign || '').toUpperCase();
+    (arr || []).forEach(n => {
+      const rx = String(n.receiverCallsign || n.getAttribute && n.getAttribute('receiverCallsign') || '').toUpperCase();
       if (!rx || seen.has(rx)) return;
       seen.add(rx);
-      const grid = n.receiverLocator || '';
-      const ll = gridToLatLon(grid) || callToLatLon(rx);
-      const freqHz = parseFloat(n.frequency || '0');
-      const freqMhz = freqHz / 1e6;
-      const band = (typeof parseBandField === 'function') ? parseBandField(null, freqMhz) : null;
+      const grid = n.receiverLocator || (n.getAttribute && n.getAttribute('receiverLocator')) || '';
+      const ll = (typeof gridToLatLon === 'function' ? gridToLatLon(grid) : null)
+        || (typeof callToLatLon === 'function' ? callToLatLon(rx) : null);
+      const freqRaw = n.frequency != null ? n.frequency : (n.getAttribute && n.getAttribute('frequency'));
+      const freqHz = parseFloat(freqRaw || '0') || 0;
+      const snrRaw = n.sNR != null ? n.sNR : (n.getAttribute && n.getAttribute('sNR'));
+      const mode = n.mode || (n.getAttribute && n.getAttribute('mode')) || '';
+      const tsRaw = n.flowStartSeconds != null ? n.flowStartSeconds : (n.getAttribute && n.getAttribute('flowStartSeconds'));
       list.push({
         call: rx,
         grid,
-        snr: parseFloat(n.sNR) || null,
-        mode: n.mode || '',
-        freq: freqMhz,
-        band: band,
+        snr: parseFloat(snrRaw) || null,
+        mode,
+        freq: freqHz / 1e6,
         lat: ll ? ll.lat : null,
         lon: ll ? ll.lon : null,
-        ts: (parseInt(n.flowStartSeconds || '0', 10) || 0) * 1000
+        ts: (parseInt(tsRaw || '0', 10) || 0) * 1000
       });
     });
     pskHeard = list;
@@ -1613,7 +1572,7 @@ async function fetchPskReporter() {
     if (sub) {
       sub.textContent = list.length
         ? ('stations hearing ' + call + ' · last 30 min')
-        : ('no reports for ' + call + ' · last 30 min · try transmitting');
+        : ('no reports for ' + call + ' · last 30 min · transmit then refresh');
     }
     if (list.length && typeof spots !== 'undefined') {
       list.forEach(r => {
@@ -1621,14 +1580,9 @@ async function fetchPskReporter() {
         const distKm = haversine(station.lat, station.lon, r.lat, r.lon);
         const brg = bearing(station.lat, station.lon, r.lat, r.lon);
         spots.push({
-          call: r.call,
-          lat: r.lat,
-          lon: r.lon,
+          call: r.call, lat: r.lat, lon: r.lon,
           band: parseBandField(null, r.freq),
-          age: 0,
-          distKm,
-          bearing: brg,
-          psk: true
+          age: 0, distKm, bearing: brg, psk: true
         });
         if (distKm > 800) updateSkipDX({
           call: r.call, distKm, bearing: brg, band: parseBandField(null, r.freq)
@@ -1637,25 +1591,98 @@ async function fetchPskReporter() {
       if (spots.length > 160) spots = spots.slice(-160);
       if (typeof renderSkipPanel === 'function') renderSkipPanel(null);
     }
+    return list.length;
+  }
+
+  // Path A: JSONP. PSKReporter strips non-alphanumeric chars from callback names
+  // (e.g. "_pskCb_1" becomes "pskCb1"), so the name must be letters+digits only.
+  function fetchJsonp() {
+    return new Promise((resolve, reject) => {
+      const cb = 'pskCb' + Date.now() + Math.floor(Math.random() * 1000);
+      let settled = false;
+      const cleanup = () => {
+        try { delete window[cb]; } catch (e) {}
+        if (script && script.parentNode) script.parentNode.removeChild(script);
+        clearTimeout(timer);
+      };
+      const settle = (fn, arg) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        fn(arg);
+      };
+      window[cb] = (payload) => settle(resolve, payload);
+      const script = document.createElement('script');
+      script.async = true;
+      script.src = 'https://retrieve.pskreporter.info/query'
+        + '?senderCallsign=' + encodeURIComponent(call)
+        + '&flowStartSeconds=-1800'
+        + '&rronly=1'
+        + '&callback=' + cb
+        + '&appcontact=hamdash';
+      script.onerror = () => settle(reject, new Error('JSONP script error'));
+      const timer = setTimeout(() => settle(reject, new Error('JSONP timeout')), 12000);
+      (document.head || document.documentElement).appendChild(script);
+    });
+  }
+
+  // Path B: XML via allorigins (works when not rate-limited)
+  async function fetchXmlProxy() {
+    const q = 'https://retrieve.pskreporter.info/query?senderCallsign='
+      + encodeURIComponent(call) + '&flowStartSeconds=-1800&rronly=1&appcontact=hamdash';
+    const mirrors = [
+      'https://api.allorigins.win/raw?url=' + encodeURIComponent(q),
+      'https://api.allorigins.win/get?url=' + encodeURIComponent(q)
+    ];
+    let text = null;
+    for (const url of mirrors) {
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) continue;
+        const body = await res.text();
+        // allorigins /get returns JSON wrapper
+        if (body.trim().startsWith('{')) {
+          try {
+            const j = JSON.parse(body);
+            text = j.contents || j.data || body;
+          } catch (e) { text = body; }
+        } else {
+          text = body;
+        }
+        if (text && text.includes('receptionReport')) break;
+        text = null;
+      } catch (e) {}
+    }
+    if (!text) throw new Error('proxy XML failed');
+    const doc = new DOMParser().parseFromString(text, 'text/xml');
+    return [...doc.querySelectorAll('receptionReport')];
+  }
+
+  try {
+    let used = 0;
+    try {
+      const data = await fetchJsonp();
+      const nodes = (data && data.receptionReport) ? data.receptionReport : [];
+      const arr = Array.isArray(nodes) ? nodes : (nodes ? [nodes] : []);
+      used = applyReports(arr);
+    } catch (jsonpErr) {
+      console.warn('PSK JSONP failed, trying proxy', jsonpErr);
+      const nodes = await fetchXmlProxy();
+      used = applyReports(nodes);
+    }
   } catch (e) {
-    console.warn('PSKReporter fetch failed', e);
-    // Fall back: count DX-cluster rows where YOU are the spotted station
+    console.warn('PSKReporter all paths failed', e);
     let fallback = 0;
     try {
-      const mine = (clusterPaths || []).filter(s =>
-        (s.call || '').toUpperCase() === call ||
-        (s.dx || '').toUpperCase() === call
-      );
-      fallback = mine.length;
-      if (!fallback && Array.isArray(spots)) {
-        fallback = spots.filter(s => (s.call || '').toUpperCase() === call).length;
-      }
+      fallback = (clusterPaths || []).filter(s =>
+        String(s.call || '').toUpperCase() === call
+      ).length;
     } catch (e2) {}
     if (el) el.textContent = String(fallback);
     if (sub) {
       sub.textContent = fallback
-        ? ('cluster spots of ' + call + ' · PSK unreachable')
-        : ('PSKReporter unreachable · check callsign / try Refresh');
+        ? ('cluster spots of ' + call + ' · PSK offline')
+        : ('no PSK reports · set callsign & transmit, or try Refresh');
     }
   }
 }
@@ -1813,7 +1840,6 @@ function applyStation() {
   document.getElementById('tzLabel').textContent = displayTimeZoneLabel(station.tz);
   document.title = station.call + ' Mission Control';
   if (typeof updateSatPanel === 'function') updateSatPanel();
-  if (typeof renderCelestial === 'function') renderCelestial();
   if (typeof tickCountdown === 'function') tickCountdown();
 }
 
@@ -2499,53 +2525,51 @@ function toggleOnAir() {
 }
 document.getElementById('onAirBtn').addEventListener('click', toggleOnAir);
 
-/* ─── Globe-only + weather minimize toggles ─── */
-let globeOnly = localStorage.getItem('hmc_globeOnly') === '1';
-let wxMinimized = localStorage.getItem('hmc_wxMin') === '1';
-
+/* ─── Globe-only / flat-map toggles ─── */
 function applyGlobeOnly() {
-  document.body.classList.toggle('globeOnly', globeOnly);
+  document.body.classList.toggle('globeOnly', !!globeOnly);
   const btn = document.getElementById('globeOnlyBtn');
   if (btn) {
-    btn.classList.toggle('on', globeOnly);
+    btn.classList.toggle('on', !!globeOnly);
     btn.textContent = globeOnly ? 'HUD' : 'GLOBE';
-    btn.title = globeOnly ? 'Show panels (HUD)' : 'Globe only — hide all panels';
+    btn.setAttribute('aria-pressed', globeOnly ? 'true' : 'false');
+    btn.title = globeOnly ? 'Show panels (HUD)' : 'Globe only — hide panels';
   }
-  // Resize map when HUD toggles so projection recenters
   try {
-    if (typeof resizeMapCanvas === 'function') resizeMapCanvas();
-    if (projection && mapCanvas) {
-      projection.translate([mapCanvas.width * (globeOnly ? 0.5 : 0.38), mapCanvas.height * 0.52]);
-    }
+    if (typeof setMapProjection === 'function') setMapProjection();
+    else if (typeof resizeMapCanvas === 'function') resizeMapCanvas();
   } catch (e) {}
 }
-
 function toggleGlobeOnly() {
   globeOnly = !globeOnly;
   localStorage.setItem('hmc_globeOnly', globeOnly ? '1' : '0');
   applyGlobeOnly();
-  showToast(globeOnly ? 'Globe only' : 'HUD restored');
+  if (typeof showToast === 'function') showToast(globeOnly ? 'Globe only' : 'HUD restored');
 }
-
-function applyWxMin() {
-  const panel = document.getElementById('wxPanel');
-  const btn = document.getElementById('wxMinBtn');
-  if (panel) panel.classList.toggle('wxMin', wxMinimized);
+function applyFlatMap() {
+  document.body.classList.toggle('flatMap', !!flatMap);
+  const btn = document.getElementById('mapModeBtn');
   if (btn) {
-    btn.textContent = wxMinimized ? '▸' : '▾';
-    btn.title = wxMinimized ? 'Expand weather' : 'Minimize forecast';
+    btn.classList.toggle('on', !!flatMap);
+    btn.textContent = flatMap ? '3D' : 'FLAT';
+    btn.setAttribute('aria-pressed', flatMap ? 'true' : 'false');
+    btn.title = flatMap ? 'Switch to spinning globe' : 'Flat map (HamClock style)';
   }
+  // MAP and GLOBE-only labels: when flat, mapMode says GLOBE (switch back)
+  try {
+    if (typeof setMapProjection === 'function') setMapProjection();
+    else if (typeof resizeMapCanvas === 'function') resizeMapCanvas();
+  } catch (e) {}
 }
-
-function toggleWxMin() {
-  wxMinimized = !wxMinimized;
-  localStorage.setItem('hmc_wxMin', wxMinimized ? '1' : '0');
-  applyWxMin();
+function toggleFlatMap() {
+  flatMap = !flatMap;
+  localStorage.setItem('hmc_flatMap', flatMap ? '1' : '0');
+  applyFlatMap();
+  if (typeof showToast === 'function') showToast(flatMap ? 'Flat map · HamClock style' : 'Spinning globe');
 }
-
 
 document.getElementById('globeOnlyBtn').addEventListener('click', toggleGlobeOnly);
-document.getElementById('wxMinBtn').addEventListener('click', toggleWxMin);
+document.getElementById('mapModeBtn').addEventListener('click', toggleFlatMap);
 
 
 /* ─── Satellites (simple next-pass style list) ─── */
@@ -2593,24 +2617,38 @@ function resizeMapCanvas() {
   const h = mapCanvas.height = Math.floor(window.innerHeight * dpr);
   mapCanvas.style.width = window.innerWidth + 'px';
   mapCanvas.style.height = window.innerHeight + 'px';
-  if (projection) {
-    projection
-      .scale(Math.min(w, h) * 0.42)
-      .translate([w / 2, h / 2]);
+  if (typeof setMapProjection === 'function') setMapProjection();
+  else if (projection) {
+    projection.scale(Math.min(w, h) * 0.42).translate([w / 2, h / 2]);
     if (pathGen) pathGen = d3.geoPath(projection, mapCtx);
   }
 }
+function setMapProjection() {
+  if (!mapCanvas) return;
+  const w = mapCanvas.width, h = mapCanvas.height;
+  const dpr = (typeof canvasPixelRatio === 'function') ? canvasPixelRatio() : (window.devicePixelRatio || 1);
+  if (flatMap) {
+    // HamClock-style equirectangular world map, centered on station longitude
+    const pad = 8 * dpr;
+    projection = d3.geoEquirectangular()
+      .fitExtent([[pad, pad], [w - pad, h - pad]], { type: 'Sphere' })
+      .rotate([-station.lon, 0, 0])
+      .precision(0.5);
+  } else {
+    const tx = globeOnly ? 0.5 : 0.38;
+    projection = d3.geoOrthographic()
+      .scale(Math.min(w, h) * 0.42)
+      .translate([w * tx, h * 0.52])
+      .clipAngle(90)
+      .rotate([-station.lon - (mapRotation || 0), -station.lat * 0.3 - 10, 0])
+      .precision(0.5);
+  }
+  pathGen = d3.geoPath(projection, mapCtx);
+}
+
 async function initMap() {
   resizeMapCanvas();
-  const w = mapCanvas.width, h = mapCanvas.height;
-
-  projection = d3.geoOrthographic()
-    .scale(Math.min(w, h) * 0.42)
-    .translate([w * 0.38, h * 0.52])
-    .clipAngle(90)
-    .rotate([-station.lon, -station.lat, 0]);
-
-  pathGen = d3.geoPath(projection, mapCtx);
+  setMapProjection();
 
   try {
     const topo = await (await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/land-110m.json')).json();
@@ -3034,28 +3072,41 @@ function drawMap() {
   const dpr = canvasPixelRatio();
   mapCtx.clearRect(0, 0, w, h);
 
-  drawCelestialBackground(w, h, dpr);
+  if (!flatMap) drawCelestialBackground(w, h, dpr);
+  else {
+    mapCtx.fillStyle = '#020810';
+    mapCtx.fillRect(0, 0, w, h);
+  }
 
   if (!projection) return;
-  if (!paused) mapRotation = (mapRotation + (perfMode ? 0.03 : 0.045)) % 360;
-  projection.rotate([-station.lon - mapRotation, -station.lat * 0.3 - 10, 0]);
-  // Solar system in the sky behind Earth (uses updated projection.rotate)
-  drawSolarSystemSky(w, h, dpr);
+  if (flatMap) {
+    // Flat map: keep centered on station longitude (no spin)
+    projection.rotate([-station.lon, 0, 0]);
+  } else {
+    if (!paused) mapRotation = (mapRotation + (perfMode ? 0.03 : 0.045)) % 360;
+    projection.rotate([-station.lon - mapRotation, -station.lat * 0.3 - 10, 0]);
+  }
+  if (!flatMap) drawSolarSystemSky(w, h, dpr);
 
-  // ── ARGOS-style Earth disc ──
+  // ── Earth (globe disc or HamClock-style flat map) ──
   const cx = projection.translate()[0], cy = projection.translate()[1];
   const R = projection.scale();
 
-  // Deep ocean base with radial depth
   mapCtx.beginPath();
   pathGen({ type: 'Sphere' });
-  const oceanGrad = mapCtx.createRadialGradient(cx - R * 0.25, cy - R * 0.2, R * 0.05, cx, cy, R);
-  oceanGrad.addColorStop(0, '#1a5f9e');
-  oceanGrad.addColorStop(0.35, '#0d3a6b');
-  oceanGrad.addColorStop(0.7, '#061e3a');
-  oceanGrad.addColorStop(1, '#020c1a');
-  mapCtx.fillStyle = oceanGrad;
-  mapCtx.fill();
+  if (flatMap) {
+    // Flat map: even ocean fill (HamClock-like)
+    mapCtx.fillStyle = '#0a2744';
+    mapCtx.fill();
+  } else {
+    const oceanGrad = mapCtx.createRadialGradient(cx - R * 0.25, cy - R * 0.2, R * 0.05, cx, cy, R);
+    oceanGrad.addColorStop(0, '#1a5f9e');
+    oceanGrad.addColorStop(0.35, '#0d3a6b');
+    oceanGrad.addColorStop(0.7, '#061e3a');
+    oceanGrad.addColorStop(1, '#020c1a');
+    mapCtx.fillStyle = oceanGrad;
+    mapCtx.fill();
+  }
 
   // Subtle graticule
   if (!perfMode) {
@@ -3070,14 +3121,18 @@ function drawMap() {
   if (land) {
     mapCtx.beginPath();
     pathGen(land);
-    const landGrad = mapCtx.createRadialGradient(cx - R * 0.2, cy - R * 0.15, 0, cx, cy, R);
-    landGrad.addColorStop(0, 'rgba(70, 120, 85, 0.95)');
-    landGrad.addColorStop(0.5, 'rgba(40, 85, 70, 0.92)');
-    landGrad.addColorStop(1, 'rgba(25, 55, 50, 0.9)');
-    mapCtx.fillStyle = landGrad;
+    if (flatMap) {
+      mapCtx.fillStyle = 'rgba(52, 110, 72, 0.92)';
+    } else {
+      const landGrad = mapCtx.createRadialGradient(cx - R * 0.2, cy - R * 0.15, 0, cx, cy, R);
+      landGrad.addColorStop(0, 'rgba(70, 120, 85, 0.95)');
+      landGrad.addColorStop(0.5, 'rgba(40, 85, 70, 0.92)');
+      landGrad.addColorStop(1, 'rgba(25, 55, 50, 0.9)');
+      mapCtx.fillStyle = landGrad;
+    }
     mapCtx.fill();
-    mapCtx.strokeStyle = 'rgba(140, 200, 170, 0.22)';
-    mapCtx.lineWidth = 0.7 * dpr;
+    mapCtx.strokeStyle = flatMap ? 'rgba(160, 210, 180, 0.35)' : 'rgba(140, 200, 170, 0.22)';
+    mapCtx.lineWidth = (flatMap ? 0.9 : 0.7) * dpr;
     mapCtx.stroke();
   }
 
@@ -3268,7 +3323,7 @@ function drawMap() {
     }
   })();
 
-  // PSKReporter: band-coloured great-circle paths from MY station → stations that heard me
+  // Other stations / DX cluster paths hidden — show only MY station + PSK "heard me" paths
   if (home && Array.isArray(pskHeard) && pskHeard.length) {
     const maxPaths = perfMode ? 30 : 60;
     let drawn = 0;
@@ -3277,14 +3332,14 @@ function drawMap() {
       if (s.lat == null || s.lon == null) continue;
       const dxLL = [s.lon, s.lat];
       const band = s.band || (typeof parseBandField === 'function' ? parseBandField(null, s.freq) : null);
-      const col = (typeof BAND_COLORS !== 'undefined' && BAND_COLORS[band]) ? BAND_COLORS[band] : '#3dff9e';
+      const col = (BAND_COLORS && BAND_COLORS[band]) ? BAND_COLORS[band] : '#3dff9e';
       const interp = d3.geoInterpolate([station.lon, station.lat], dxLL);
       const coords = [];
       const steps = perfMode ? 16 : 28;
       for (let k = 0; k <= steps; k++) coords.push(interp(k / steps));
       mapCtx.beginPath();
       pathGen({ type: 'LineString', coordinates: coords });
-      mapCtx.strokeStyle = hexAlpha(col, 0.7);
+      mapCtx.strokeStyle = hexAlpha(col, 0.75);
       mapCtx.lineWidth = (perfMode ? 1.15 : 1.5) * dpr;
       mapCtx.stroke();
       const pt = projection(dxLL);
@@ -3987,65 +4042,6 @@ function initCountdown() {
   tickCountdown();
 }
 
-/* Known future celestial events (UTC). Filtered to future at render time. */
-const CELESTIAL_EVENTS = [
-  { t: '2026-11-17T12:00:00Z', kind: 'Meteor', what: 'Leonids peak' },
-  { t: '2026-12-14T12:00:00Z', kind: 'Meteor', what: 'Geminids peak' },
-  { t: '2026-12-21T12:00:00Z', kind: 'Solstice', what: 'December solstice' },
-  { t: '2027-01-03T12:00:00Z', kind: 'Meteor', what: 'Quadrantids peak' },
-  { t: '2027-02-06T15:59:00Z', kind: 'Eclipse', what: 'Annular solar eclipse (S. America)' },
-  { t: '2027-02-20T23:12:00Z', kind: 'Eclipse', what: 'Penumbral lunar eclipse' },
-  { t: '2027-03-20T12:00:00Z', kind: 'Equinox', what: 'March equinox' },
-  { t: '2027-04-22T12:00:00Z', kind: 'Meteor', what: 'Lyrids peak' },
-  { t: '2027-05-06T12:00:00Z', kind: 'Meteor', what: 'η-Aquariids peak' },
-  { t: '2027-06-21T12:00:00Z', kind: 'Solstice', what: 'June solstice' },
-  { t: '2027-07-18T16:02:00Z', kind: 'Eclipse', what: 'Penumbral lunar eclipse' },
-  { t: '2027-08-02T10:06:00Z', kind: 'Eclipse', what: 'Total solar eclipse (Spain–Egypt)' },
-  { t: '2027-08-12T12:00:00Z', kind: 'Meteor', what: 'Perseids peak' },
-  { t: '2027-08-17T07:13:00Z', kind: 'Eclipse', what: 'Penumbral lunar eclipse' },
-  { t: '2027-09-22T12:00:00Z', kind: 'Equinox', what: 'September equinox' },
-  { t: '2027-10-21T12:00:00Z', kind: 'Meteor', what: 'Orionids peak' },
-  { t: '2027-11-17T12:00:00Z', kind: 'Meteor', what: 'Leonids peak' },
-  { t: '2027-12-14T12:00:00Z', kind: 'Meteor', what: 'Geminids peak' },
-  { t: '2027-12-21T12:00:00Z', kind: 'Solstice', what: 'December solstice' },
-  { t: '2028-01-12T04:13:00Z', kind: 'Eclipse', what: 'Partial lunar eclipse' },
-  { t: '2028-01-26T15:07:00Z', kind: 'Eclipse', what: 'Annular solar eclipse (Americas–Iberia)' },
-  { t: '2028-04-13T12:00:00Z', kind: 'Asteroid', what: 'Asteroid 99942 Apophis near-Earth approach era (watch windows)' },
-  { t: '2028-07-06T18:19:00Z', kind: 'Eclipse', what: 'Partial lunar eclipse' },
-  { t: '2028-07-22T02:55:00Z', kind: 'Eclipse', what: 'Total solar eclipse (Australia–NZ)' },
-  { t: '2028-12-31T16:51:00Z', kind: 'Eclipse', what: 'Total lunar eclipse' },
-  { t: '2029-04-13T22:00:00Z', kind: 'Asteroid', what: 'Apophis close approach (~31,000 km)' }
-];
-
-function renderCelestial() {
-  const el = document.getElementById('celList');
-  if (!el) return;
-  const now = Date.now();
-  const upcoming = CELESTIAL_EVENTS
-    .map(e => ({ ...e, date: new Date(e.t) }))
-    .filter(e => e.date.getTime() > now - 86400000)
-    .sort((a, b) => a.date - b.date)
-    .slice(0, 12);
-  if (!upcoming.length) {
-    el.innerHTML = '<div class="celRow"><span class="what">No catalogued events ahead</span></div>';
-    return;
-  }
-  el.innerHTML = upcoming.map(e => {
-    let when;
-    try {
-      when = e.date.toLocaleDateString(undefined, {
-        timeZone: effectiveTimeZone(station.tz),
-        month: 'short', day: 'numeric', year: '2-digit'
-      });
-    } catch (err) {
-      when = e.t.slice(0, 10);
-    }
-    return `<div class="celRow">
-      <span class="when">${when}</span>
-      <span class="what"><span class="kind">${e.kind}</span><br>${e.what}</span>
-    </div>`;
-  }).join('');
-}
 
 /* ─── Solar system + Tesla Roadster (Starman) ─── */
 /* Heliocentric elements: a in AU, period in days, color. Not to scale for outer planets (compressed). */
@@ -4392,7 +4388,6 @@ function boot() {
 
   initWxCityPicker();
   initCountdown();
-  renderCelestial();
   setInterval(tickCountdown, 1000);
 
   tickClocks();
