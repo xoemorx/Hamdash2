@@ -983,6 +983,48 @@ body.perfMode #mapCanvas { opacity: 0.9; }
   .wxNow { font-size: 28px; }
   #radarPanel { width: min(180px, 65vw) !important; }
 }
+
+.wxBarBtns { display: flex; gap: 6px; align-items: center; }
+#wxPanel.wxMin #wxForecastBlock,
+#wxPanel.wxMin .wxMeta,
+#wxPanel.wxMin .wxWear,
+#wxPanel.wxMin .wxSearchWrap { display: none !important; }
+#wxPanel.wxMin .wxNow { font-size: 22px; margin: 4px 0 2px; }
+#wxPanel.wxMin .wxNowSub { margin-bottom: 0; }
+#wxMinBtn { min-width: 28px; padding: 2px 8px; }
+
+/* Globe-only mode: hide all HUD panels, keep canvas + corner toggles */
+body.globeOnly #topBar,
+body.globeOnly #wxPanel,
+body.globeOnly #radarPanel,
+body.globeOnly #activityPanel,
+body.globeOnly #bottomRow,
+body.globeOnly #satHud,
+body.globeOnly #starmanHud,
+body.globeOnly #countdownPanel,
+body.globeOnly #celestialPanel { display: none !important; }
+body.globeOnly #mapCanvas { z-index: 1; }
+#globeOnlyBtn {
+  position: fixed; top: 14px; right: 14px; z-index: 50;
+  background: rgba(8, 14, 22, 0.72); border: 1px solid rgba(100, 160, 200, 0.35);
+  color: var(--dim); font-family: var(--mono); font-size: 11px; font-weight: 700;
+  letter-spacing: 0.04em; padding: 6px 10px; border-radius: 6px; cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+#globeOnlyBtn:hover { color: var(--cyan); border-color: var(--cyan); }
+#globeOnlyBtn.on { color: var(--green); border-color: var(--green); }
+#perfBtn { right: 210px; }
+#refreshBtn { right: 158px; }
+#fsBtn { right: 106px; }
+#setupBtn { right: 54px; }
+@media (max-width: 900px) {
+  #globeOnlyBtn { top: 8px; right: 8px; font-size: 10px; padding: 5px 8px; }
+  #perfBtn { right: 180px; }
+  #refreshBtn { right: 136px; }
+  #fsBtn { right: 92px; }
+  #setupBtn { right: 48px; }
+}
+
 </style>
 </head>
 <body>
@@ -1010,6 +1052,7 @@ body.perfMode #mapCanvas { opacity: 0.9; }
     <div class="spacer"></div>
   </div>
 
+  <button id="globeOnlyBtn" title="Globe only — hide all panels" aria-label="Globe only">GLOBE</button>
   <button id="perfBtn" title="Performance mode OFF — tap for smoother PS4 / slow browsers" aria-label="Performance mode">PERF</button>
   <button id="refreshBtn" title="Refresh data (weather, bands, sats)" aria-label="Refresh">↻</button>
   <button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button>
@@ -1018,7 +1061,10 @@ body.perfMode #mapCanvas { opacity: 0.9; }
   <div id="wxPanel">
     <div class="wxLocBar">
       <div class="panelTitle" id="wxPanelTitle">Weather · Grand Beach, MB</div>
-      <button type="button" class="wxChangeBtn" id="wxChangeBtn" title="Change city">Change</button>
+      <div class="wxBarBtns">
+        <button type="button" class="wxChangeBtn" id="wxMinBtn" title="Minimize forecast">▾</button>
+        <button type="button" class="wxChangeBtn" id="wxChangeBtn" title="Change city">Change</button>
+      </div>
     </div>
     <div class="wxSearchWrap" id="wxSearchWrap">
       <input type="text" id="wxCityInput" placeholder="City name (e.g. Tokyo, London, Winnipeg)" autocomplete="off" />
@@ -1038,8 +1084,10 @@ body.perfMode #mapCanvas { opacity: 0.9; }
       <div class="label" id="wxWearLabel">What to wear</div>
       <div id="wxWearText">Checking conditions…</div>
     </div>
-    <div class="panelTitle">7-day forecast</div>
-    <div class="wxForecast" id="wxForecast"></div>
+    <div id="wxForecastBlock">
+      <div class="panelTitle">7-day forecast</div>
+      <div class="wxForecast" id="wxForecast"></div>
+    </div>
   </div>
 
   <div id="radarPanel">
@@ -1069,9 +1117,6 @@ body.perfMode #mapCanvas { opacity: 0.9; }
     <div class="bandBar" id="bandBar"></div>
     <div class="bandLegend" id="bandLegend"></div>
 
-    <div class="panelTitle" style="margin-top:14px;">MB Repeaters · RAM</div>
-    <div class="ramNote">Repeater list · data from ramb.ca</div>
-    <div class="ramList" id="ramList"></div>
   </div>
 
   <div id="bottomRow">
@@ -1511,31 +1556,55 @@ async function fetchPskReporter() {
     return;
   }
   if (sub) sub.textContent = 'querying PSKReporter for ' + call + '…';
+  try {
+    // PSKReporter has no CORS headers. JSONP (callback=) works from the browser
+    // and rronly=1 keeps the payload tiny (reports only, no worldwide receiver dump).
+    const data = await new Promise((resolve, reject) => {
+      const cb = 'pskCb' + Date.now() + Math.floor(Math.random()*1000);
+      let done = false;
+      const finish = (fn, arg) => {
+        if (done) return;
+        done = true;
+        try { delete window[cb]; } catch (e) {}
+        if (script && script.parentNode) script.parentNode.removeChild(script);
+        clearTimeout(timer);
+        fn(arg);
+      };
+      window[cb] = (payload) => finish(resolve, payload);
+      const script = document.createElement('script');
+      script.async = true;
+      script.src = 'https://retrieve.pskreporter.info/query?senderCallsign=' +
+        encodeURIComponent(call) +
+        '&flowStartSeconds=-1800&rronly=1&callback=' + encodeURIComponent(cb) +
+        '&appcontact=ham-mission-control';
+      script.onerror = () => finish(reject, new Error('PSK JSONP network error'));
+      const timer = setTimeout(() => finish(reject, new Error('PSK JSONP timeout')), 15000);
+      document.head.appendChild(script);
+    });
 
-  function applyReports(arr) {
+    const nodes = (data && data.receptionReport) ? data.receptionReport : [];
+    const arr = Array.isArray(nodes) ? nodes : (nodes ? [nodes] : []);
     const seen = new Set();
     const list = [];
-    (arr || []).forEach(n => {
-      const rx = String(n.receiverCallsign || n.getAttribute && n.getAttribute('receiverCallsign') || '').toUpperCase();
+    arr.forEach(n => {
+      const rx = String(n.receiverCallsign || '').toUpperCase();
       if (!rx || seen.has(rx)) return;
       seen.add(rx);
-      const grid = n.receiverLocator || (n.getAttribute && n.getAttribute('receiverLocator')) || '';
-      const ll = (typeof gridToLatLon === 'function' ? gridToLatLon(grid) : null)
-        || (typeof callToLatLon === 'function' ? callToLatLon(rx) : null);
-      const freqRaw = n.frequency != null ? n.frequency : (n.getAttribute && n.getAttribute('frequency'));
-      const freqHz = parseFloat(freqRaw || '0') || 0;
-      const snrRaw = n.sNR != null ? n.sNR : (n.getAttribute && n.getAttribute('sNR'));
-      const mode = n.mode || (n.getAttribute && n.getAttribute('mode')) || '';
-      const tsRaw = n.flowStartSeconds != null ? n.flowStartSeconds : (n.getAttribute && n.getAttribute('flowStartSeconds'));
+      const grid = n.receiverLocator || '';
+      const ll = gridToLatLon(grid) || callToLatLon(rx);
+      const freqHz = parseFloat(n.frequency || '0');
+      const freqMhz = freqHz / 1e6;
+      const band = (typeof parseBandField === 'function') ? parseBandField(null, freqMhz) : null;
       list.push({
         call: rx,
         grid,
-        snr: parseFloat(snrRaw) || null,
-        mode,
-        freq: freqHz / 1e6,
+        snr: parseFloat(n.sNR) || null,
+        mode: n.mode || '',
+        freq: freqMhz,
+        band: band,
         lat: ll ? ll.lat : null,
         lon: ll ? ll.lon : null,
-        ts: (parseInt(tsRaw || '0', 10) || 0) * 1000
+        ts: (parseInt(n.flowStartSeconds || '0', 10) || 0) * 1000
       });
     });
     pskHeard = list;
@@ -1544,7 +1613,7 @@ async function fetchPskReporter() {
     if (sub) {
       sub.textContent = list.length
         ? ('stations hearing ' + call + ' · last 30 min')
-        : ('no reports for ' + call + ' · last 30 min · transmit then refresh');
+        : ('no reports for ' + call + ' · last 30 min · try transmitting');
     }
     if (list.length && typeof spots !== 'undefined') {
       list.forEach(r => {
@@ -1552,9 +1621,14 @@ async function fetchPskReporter() {
         const distKm = haversine(station.lat, station.lon, r.lat, r.lon);
         const brg = bearing(station.lat, station.lon, r.lat, r.lon);
         spots.push({
-          call: r.call, lat: r.lat, lon: r.lon,
+          call: r.call,
+          lat: r.lat,
+          lon: r.lon,
           band: parseBandField(null, r.freq),
-          age: 0, distKm, bearing: brg, psk: true
+          age: 0,
+          distKm,
+          bearing: brg,
+          psk: true
         });
         if (distKm > 800) updateSkipDX({
           call: r.call, distKm, bearing: brg, band: parseBandField(null, r.freq)
@@ -1563,98 +1637,25 @@ async function fetchPskReporter() {
       if (spots.length > 160) spots = spots.slice(-160);
       if (typeof renderSkipPanel === 'function') renderSkipPanel(null);
     }
-    return list.length;
-  }
-
-  // Path A: JSONP. PSKReporter strips non-alphanumeric chars from callback names
-  // (e.g. "_pskCb_1" becomes "pskCb1"), so the name must be letters+digits only.
-  function fetchJsonp() {
-    return new Promise((resolve, reject) => {
-      const cb = 'pskCb' + Date.now() + Math.floor(Math.random() * 1000);
-      let settled = false;
-      const cleanup = () => {
-        try { delete window[cb]; } catch (e) {}
-        if (script && script.parentNode) script.parentNode.removeChild(script);
-        clearTimeout(timer);
-      };
-      const settle = (fn, arg) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        fn(arg);
-      };
-      window[cb] = (payload) => settle(resolve, payload);
-      const script = document.createElement('script');
-      script.async = true;
-      script.src = 'https://retrieve.pskreporter.info/query'
-        + '?senderCallsign=' + encodeURIComponent(call)
-        + '&flowStartSeconds=-1800'
-        + '&rronly=1'
-        + '&callback=' + cb
-        + '&appcontact=hamdash';
-      script.onerror = () => settle(reject, new Error('JSONP script error'));
-      const timer = setTimeout(() => settle(reject, new Error('JSONP timeout')), 12000);
-      (document.head || document.documentElement).appendChild(script);
-    });
-  }
-
-  // Path B: XML via allorigins (works when not rate-limited)
-  async function fetchXmlProxy() {
-    const q = 'https://retrieve.pskreporter.info/query?senderCallsign='
-      + encodeURIComponent(call) + '&flowStartSeconds=-1800&rronly=1&appcontact=hamdash';
-    const mirrors = [
-      'https://api.allorigins.win/raw?url=' + encodeURIComponent(q),
-      'https://api.allorigins.win/get?url=' + encodeURIComponent(q)
-    ];
-    let text = null;
-    for (const url of mirrors) {
-      try {
-        const res = await fetch(url, { cache: 'no-store' });
-        if (!res.ok) continue;
-        const body = await res.text();
-        // allorigins /get returns JSON wrapper
-        if (body.trim().startsWith('{')) {
-          try {
-            const j = JSON.parse(body);
-            text = j.contents || j.data || body;
-          } catch (e) { text = body; }
-        } else {
-          text = body;
-        }
-        if (text && text.includes('receptionReport')) break;
-        text = null;
-      } catch (e) {}
-    }
-    if (!text) throw new Error('proxy XML failed');
-    const doc = new DOMParser().parseFromString(text, 'text/xml');
-    return [...doc.querySelectorAll('receptionReport')];
-  }
-
-  try {
-    let used = 0;
-    try {
-      const data = await fetchJsonp();
-      const nodes = (data && data.receptionReport) ? data.receptionReport : [];
-      const arr = Array.isArray(nodes) ? nodes : (nodes ? [nodes] : []);
-      used = applyReports(arr);
-    } catch (jsonpErr) {
-      console.warn('PSK JSONP failed, trying proxy', jsonpErr);
-      const nodes = await fetchXmlProxy();
-      used = applyReports(nodes);
-    }
   } catch (e) {
-    console.warn('PSKReporter all paths failed', e);
+    console.warn('PSKReporter fetch failed', e);
+    // Fall back: count DX-cluster rows where YOU are the spotted station
     let fallback = 0;
     try {
-      fallback = (clusterPaths || []).filter(s =>
-        String(s.call || '').toUpperCase() === call
-      ).length;
+      const mine = (clusterPaths || []).filter(s =>
+        (s.call || '').toUpperCase() === call ||
+        (s.dx || '').toUpperCase() === call
+      );
+      fallback = mine.length;
+      if (!fallback && Array.isArray(spots)) {
+        fallback = spots.filter(s => (s.call || '').toUpperCase() === call).length;
+      }
     } catch (e2) {}
     if (el) el.textContent = String(fallback);
     if (sub) {
       sub.textContent = fallback
-        ? ('cluster spots of ' + call + ' · PSK offline')
-        : ('no PSK reports · set callsign & transmit, or try Refresh');
+        ? ('cluster spots of ' + call + ' · PSK unreachable')
+        : ('PSKReporter unreachable · check callsign / try Refresh');
     }
   }
 }
@@ -1668,23 +1669,6 @@ function updateSpotRateFromCluster() {
 }
 
 
-
-/* RAM (Radio Amateurs of Manitoba) network — from https://ramb.ca/repeaters/ */
-const RAM_REPEATERS = [
-  { call: 'VE4WPG', loc: 'Winnipeg · Richardson', freq: '147.390+', tone: '127.3/88.5', lat: 49.8959, lon: -97.1378, hub: 'WPG' },
-  { call: 'VE4ACX', loc: 'Winnipeg · Richardson', freq: '443.500+', tone: '127.3/88.5', lat: 49.8962, lon: -97.1375, hub: 'WPG' },
-  { call: 'VE4WRS', loc: 'Winnipeg · Osborne', freq: '145.450-', tone: '127.3', lat: 49.8745, lon: -97.1395, hub: 'Canada' },
-  { call: 'VE4CNR', loc: 'Winnipeg · Dugald Rd', freq: '146.760-', tone: '127.3/88.5', lat: 49.8865, lon: -97.0517, hub: 'WPG' },
-  { call: 'VA4STC', loc: 'Winnipeg · Country Club', freq: '147.090+', tone: '127.3', lat: 49.8792, lon: -97.2822, hub: 'WPG' },
-  { call: 'VE4MAN', loc: 'Starbuck', freq: '146.610-', tone: '127.3', lat: 49.8360, lon: -97.5128, hub: 'MB' },
-  { call: 'VE4CDN', loc: 'Morris', freq: '145.270-', tone: '127.3', lat: 49.3413, lon: -97.3742, hub: 'MB' },
-  { call: 'VE4GIM', loc: 'Gimli', freq: '146.850-', tone: '127.3/88.5', lat: 50.6540, lon: -97.0019, hub: 'MB' },
-  { call: 'VE4SEL', loc: 'Selkirk', freq: '147.060+', tone: '127.3', lat: 50.1436, lon: -96.8845, hub: 'MB' },
-  { call: 'VE4MIL', loc: 'Milner Ridge', freq: '145.210-', tone: '127.3', lat: 50.1493, lon: -96.2226, hub: 'MB' },
-  { call: 'VE4EMB', loc: 'Hadashville', freq: '147.360+', tone: '127.3', lat: 49.6565, lon: -95.9044, hub: 'MB' },
-  { call: 'VE4FAL', loc: 'Falcon Lake', freq: '146.640-', tone: '127.3', lat: 49.6950, lon: -95.3200, hub: 'MB' },
-  { call: 'VE4PLP', loc: 'Portage la Prairie', freq: '147.165+', tone: '127.3', lat: 49.9728, lon: -98.2919, hub: 'MB' }
-];
 
 /* ─── Grid ↔ lat/lon ─── */
 function gridToLatLon(grid) {
@@ -2490,17 +2474,6 @@ function tickSpots() {
   renderBandBar();
 }
 
-function renderRamList() {
-  const el = document.getElementById('ramList');
-  if (!el) return;
-  el.innerHTML = RAM_REPEATERS.map(r =>
-    `<div class="ramRow" title="${r.tone} Hz · ${r.hub} hub">
-      <span class="call">${r.call}</span>
-      <span class="loc">${r.loc}</span>
-      <span class="freq">${r.freq}</span>
-    </div>`
-  ).join('');
-}
 
 function renderBandBar() {
   const bar = document.getElementById('bandBar');
@@ -2525,6 +2498,55 @@ function toggleOnAir() {
   if (onAir) showToast(station.call + ' is ON THE AIR');
 }
 document.getElementById('onAirBtn').addEventListener('click', toggleOnAir);
+
+/* ─── Globe-only + weather minimize toggles ─── */
+let globeOnly = localStorage.getItem('hmc_globeOnly') === '1';
+let wxMinimized = localStorage.getItem('hmc_wxMin') === '1';
+
+function applyGlobeOnly() {
+  document.body.classList.toggle('globeOnly', globeOnly);
+  const btn = document.getElementById('globeOnlyBtn');
+  if (btn) {
+    btn.classList.toggle('on', globeOnly);
+    btn.textContent = globeOnly ? 'HUD' : 'GLOBE';
+    btn.title = globeOnly ? 'Show panels (HUD)' : 'Globe only — hide all panels';
+  }
+  // Resize map when HUD toggles so projection recenters
+  try {
+    if (typeof resizeMapCanvas === 'function') resizeMapCanvas();
+    if (projection && mapCanvas) {
+      projection.translate([mapCanvas.width * (globeOnly ? 0.5 : 0.38), mapCanvas.height * 0.52]);
+    }
+  } catch (e) {}
+}
+
+function toggleGlobeOnly() {
+  globeOnly = !globeOnly;
+  localStorage.setItem('hmc_globeOnly', globeOnly ? '1' : '0');
+  applyGlobeOnly();
+  showToast(globeOnly ? 'Globe only' : 'HUD restored');
+}
+
+function applyWxMin() {
+  const panel = document.getElementById('wxPanel');
+  const btn = document.getElementById('wxMinBtn');
+  if (panel) panel.classList.toggle('wxMin', wxMinimized);
+  if (btn) {
+    btn.textContent = wxMinimized ? '▸' : '▾';
+    btn.title = wxMinimized ? 'Expand weather' : 'Minimize forecast';
+  }
+}
+
+function toggleWxMin() {
+  wxMinimized = !wxMinimized;
+  localStorage.setItem('hmc_wxMin', wxMinimized ? '1' : '0');
+  applyWxMin();
+}
+
+
+document.getElementById('globeOnlyBtn').addEventListener('click', toggleGlobeOnly);
+document.getElementById('wxMinBtn').addEventListener('click', toggleWxMin);
+
 
 /* ─── Satellites (simple next-pass style list) ─── */
 const SATS = [
@@ -3246,8 +3268,40 @@ function drawMap() {
     }
   })();
 
-  // Other stations / DX cluster paths hidden on globe — only home QTH is shown.
-  // (Cluster data still feeds the activity panel, skip DX list, and azimuthal map.)
+  // PSKReporter: band-coloured great-circle paths from MY station → stations that heard me
+  if (home && Array.isArray(pskHeard) && pskHeard.length) {
+    const maxPaths = perfMode ? 30 : 60;
+    let drawn = 0;
+    for (let i = 0; i < pskHeard.length && drawn < maxPaths; i++) {
+      const s = pskHeard[i];
+      if (s.lat == null || s.lon == null) continue;
+      const dxLL = [s.lon, s.lat];
+      const band = s.band || (typeof parseBandField === 'function' ? parseBandField(null, s.freq) : null);
+      const col = (typeof BAND_COLORS !== 'undefined' && BAND_COLORS[band]) ? BAND_COLORS[band] : '#3dff9e';
+      const interp = d3.geoInterpolate([station.lon, station.lat], dxLL);
+      const coords = [];
+      const steps = perfMode ? 16 : 28;
+      for (let k = 0; k <= steps; k++) coords.push(interp(k / steps));
+      mapCtx.beginPath();
+      pathGen({ type: 'LineString', coordinates: coords });
+      mapCtx.strokeStyle = hexAlpha(col, 0.7);
+      mapCtx.lineWidth = (perfMode ? 1.15 : 1.5) * dpr;
+      mapCtx.stroke();
+      const pt = projection(dxLL);
+      if (pt) {
+        mapCtx.beginPath();
+        mapCtx.arc(pt[0], pt[1], (perfMode ? 2.8 : 3.5) * dpr, 0, Math.PI * 2);
+        mapCtx.fillStyle = hexAlpha(col, 0.95);
+        mapCtx.fill();
+        if (!perfMode && drawn < 24) {
+          mapCtx.font = `600 ${8.5 * dpr}px JetBrains Mono, monospace`;
+          mapCtx.fillStyle = hexAlpha(col, 0.92);
+          mapCtx.fillText(s.call || '', pt[0] + 5 * dpr, pt[1] - 4 * dpr);
+        }
+      }
+      drawn++;
+    }
+  }
 
   drawTrackedSats();
   drawMoon();
@@ -4353,7 +4407,6 @@ function boot() {
 
   seedDx();
   setInterval(pushDxSpot, 12000);
-  renderRamList();
 
   fetchDxCluster();
   setInterval(fetchDxCluster, 30 * 1000);
