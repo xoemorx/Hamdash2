@@ -1809,6 +1809,8 @@ document.getElementById('saveBtn').addEventListener('click', () => {
   saveStation();
   closeSetup();
   showToast('Station saved · ' + station.call);
+  if (typeof setMapProjection === 'function') setMapProjection();
+  if (typeof drawMap === 'function') drawMap();
   fetchWeather();
   fetchBandConditions();
   updateSatPanel();
@@ -2690,20 +2692,28 @@ function setMapProjection() {
   if (!mapCanvas) return;
   const w = mapCanvas.width, h = mapCanvas.height;
   const dpr = (typeof canvasPixelRatio === 'function') ? canvasPixelRatio() : (window.devicePixelRatio || 1);
+  const lat = Number.isFinite(station && station.lat) ? station.lat : 49.9;
+  const lon = Number.isFinite(station && station.lon) ? station.lon : -97.1;
   if (flatMap) {
-    // HamClock-style equirectangular world map, centered on station longitude
-    const pad = 8 * dpr;
+    // Flat equirectangular map with the station at the visual center
+    // (Winnipeg → centered on Winnipeg; Manila → centered on Manila)
+    const pad = 10 * dpr;
+    // Full world aspect: width = 2π·k, height = π·k
+    const scaleW = (w - 2 * pad) / (2 * Math.PI);
+    const scaleH = (h - 2 * pad) / Math.PI;
+    const scale = Math.min(scaleW, scaleH);
     projection = d3.geoEquirectangular()
-      .fitExtent([[pad, pad], [w - pad, h - pad]], { type: 'Sphere' })
-      .rotate([-station.lon, 0, 0])
-      .precision(0.5);
+      .precision(0.5)
+      .scale(scale)
+      .translate([w / 2, h / 2])
+      .rotate([-lon, -lat, 0]); // station lon/lat → map center
   } else {
     const tx = globeOnly ? 0.5 : 0.38;
     projection = d3.geoOrthographic()
       .scale(Math.min(w, h) * 0.42)
       .translate([w * tx, h * 0.52])
       .clipAngle(90)
-      .rotate([-station.lon - (mapRotation || 0), -station.lat * 0.3 - 10, 0])
+      .rotate([-lon - (mapRotation || 0), -lat * 0.3 - 10, 0])
       .precision(0.5);
   }
   pathGen = d3.geoPath(projection, mapCtx);
@@ -3143,8 +3153,10 @@ function drawMap() {
 
   if (!projection) return;
   if (flatMap) {
-    // Flat map: keep centered on station longitude (no spin)
-    projection.rotate([-station.lon, 0, 0]);
+    // Keep station fixed at the center of the flat map
+    const lat = Number.isFinite(station.lat) ? station.lat : 49.9;
+    const lon = Number.isFinite(station.lon) ? station.lon : -97.1;
+    projection.rotate([-lon, -lat, 0]);
   } else {
     if (!paused) mapRotation = (mapRotation + (perfMode ? 0.03 : 0.045)) % 360;
     projection.rotate([-station.lon - mapRotation, -station.lat * 0.3 - 10, 0]);
