@@ -1089,11 +1089,11 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
 
     <div class="skipBlock">
       <div class="skipHeader">
-        <span class="skipTitle">SkipDX · farthest heard</span>
-        <span class="skipBest">PB <strong id="personalBest">—</strong></span>
+        <span class="skipTitle">PSK · stations that heard me</span>
+        <span class="skipBest">Farthest <strong id="personalBest">—</strong></span>
       </div>
       <div class="skipFarthest" id="skipFarthest">—</div>
-      <div class="skipMeta" id="skipMeta">waiting for reports…</div>
+      <div class="skipMeta" id="skipMeta">waiting for PSKReporter…</div>
       <div class="skipList" id="skipList"></div>
     </div>
 
@@ -1555,19 +1555,39 @@ async function fetchPskReporter() {
       const snrRaw = n.sNR != null ? n.sNR : (n.getAttribute && n.getAttribute('sNR'));
       const mode = n.mode || (n.getAttribute && n.getAttribute('mode')) || '';
       const tsRaw = n.flowStartSeconds != null ? n.flowStartSeconds : (n.getAttribute && n.getAttribute('flowStartSeconds'));
+      const freqMhz = freqHz / 1e6;
+      const band = (typeof parseBandField === 'function') ? parseBandField(null, freqMhz) : null;
+      let distKm = null, brg = null;
+      if (ll && station && Number.isFinite(station.lat) && Number.isFinite(station.lon)) {
+        distKm = haversine(station.lat, station.lon, ll.lat, ll.lon);
+        brg = bearing(station.lat, station.lon, ll.lat, ll.lon);
+      }
       list.push({
         call: rx,
         grid,
         snr: parseFloat(snrRaw) || null,
         mode,
-        freq: freqHz / 1e6,
+        freq: freqMhz,
+        band,
         lat: ll ? ll.lat : null,
         lon: ll ? ll.lon : null,
+        distKm,
+        bearing: brg,
         ts: (parseInt(tsRaw || '0', 10) || 0) * 1000
       });
     });
+    // Farthest → nearest (stations with unknown distance sink to bottom)
+    list.sort((a, b) => (b.distKm || 0) - (a.distKm || 0));
     pskHeard = list;
     pskLastFetch = Date.now();
+    if (list.length && list[0].distKm) {
+      currentFarthest = list[0];
+      if (list[0].distKm > personalBestKm) {
+        personalBestKm = list[0].distKm;
+        localStorage.setItem('hmc_skip_pb', String(Math.round(personalBestKm)));
+      }
+    }
+    if (typeof renderSkipPanel === 'function') renderSkipPanel(null);
     if (el) el.textContent = String(list.length);
     if (sub) {
       sub.textContent = list.length
@@ -2460,28 +2480,71 @@ function formatDist(km) {
 }
 
 function renderSkipPanel(flashSpot) {
-  document.getElementById('personalBest').textContent =
-    personalBestKm > 0 ? formatDist(personalBestKm) : '—';
+  const pb = document.getElementById('personalBest');
+  const far = document.getElementById('skipFarthest');
+  const meta = document.getElementById('skipMeta');
+  const listEl = document.getElementById('skipList');
+  if (!far || !listEl) return;
 
-  if (currentFarthest) {
-    document.getElementById('skipFarthest').innerHTML =
-      `<span class="km">${formatDist(currentFarthest.distKm)}</span>`;
-    document.getElementById('skipMeta').textContent =
-      `${currentFarthest.call} · ${Math.round(currentFarthest.bearing)}° · ${currentFarthest.band}m`;
-  } else {
-    document.getElementById('skipFarthest').textContent = '—';
-    document.getElementById('skipMeta').textContent = 'waiting for reports…';
+  // Prefer live PSKReporter receivers (farthest → nearest)
+  const rows = (Array.isArray(pskHeard) ? pskHeard : [])
+    .filter(s => s && s.call)
+    .map(s => {
+      let distKm = s.distKm;
+      let brg = s.bearing;
+      if ((distKm == null || !Number.isFinite(distKm)) && s.lat != null && s.lon != null
+          && station && Number.isFinite(station.lat)) {
+        distKm = haversine(station.lat, station.lon, s.lat, s.lon);
+        brg = bearing(station.lat, station.lon, s.lat, s.lon);
+      }
+      return {
+        call: s.call,
+        distKm: distKm,
+        bearing: brg,
+        band: s.band || (typeof parseBandField === 'function' ? parseBandField(null, s.freq) : null),
+        snr: s.snr,
+        mode: s.mode || '',
+        grid: s.grid || ''
+      };
+    })
+    .sort((a, b) => (b.distKm || 0) - (a.distKm || 0));
+
+  if (pb) {
+    const best = rows.find(r => r.distKm > 0);
+    pb.textContent = best ? formatDist(best.distKm) : (personalBestKm > 0 ? formatDist(personalBestKm) : '—');
   }
 
-  const list = document.getElementById('skipList');
-  list.innerHTML = recentFarthest.map((s, i) => {
-    const cls = flashSpot && flashSpot.call === s.call && Math.abs(flashSpot.distKm - s.distKm) < 1
-      ? 'skipRow newBest' : 'skipRow';
+  if (rows.length) {
+    const top = rows[0];
+    far.innerHTML = top.distKm
+      ? `<span class="km">${formatDist(top.distKm)}</span>`
+      : `<span class="km">${top.call}</span>`;
+    if (meta) {
+      const parts = [top.call];
+      if (top.bearing != null) parts.push(Math.round(top.bearing) + '°');
+      if (top.band) parts.push(top.band + 'm');
+      if (top.snr != null) parts.push(top.snr + ' dB');
+      if (top.mode) parts.push(top.mode);
+      meta.textContent = parts.join(' · ');
+    }
+  } else {
+    far.textContent = '—';
+    if (meta) meta.textContent = 'no stations heard you yet · last 30 min';
+  }
+
+  const maxRows = 12;
+  listEl.innerHTML = rows.slice(0, maxRows).map((s, i) => {
+    const cls = (flashSpot && flashSpot.call === s.call) ? 'skipRow newBest' : 'skipRow';
+    const dist = s.distKm ? formatDist(s.distKm) : '—';
+    const band = s.band ? (s.band + 'm') : '—';
+    const az = s.bearing != null ? (Math.round(s.bearing) + '°') : '—';
+    const snr = s.snr != null ? (s.snr + 'dB') : '';
     return `<div class="${cls}">
-      <span><span class="call">${s.call}</span> · ${s.band}m · ${Math.round(s.bearing)}°</span>
-      <span class="dist">${formatDist(s.distKm)}</span>
+      <span><span style="color:var(--ink);font-weight:700">${s.call}</span>
+        <span style="opacity:0.7"> · ${band} · ${az}${snr ? ' · ' + snr : ''}</span></span>
+      <span style="color:var(--phos)">${dist}</span>
     </div>`;
-  }).join('');
+  }).join('') || '<div class="skipRow"><span>waiting for PSKReporter…</span><span></span></div>';
 }
 
 function tickSpots() {
