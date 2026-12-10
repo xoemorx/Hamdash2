@@ -164,6 +164,41 @@ body.globeOnly #mapFrame {
   max-width: 280px;
 }
 .weatherBlock strong { color: var(--ink); font-weight: 500; }
+.spaceStrip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  padding: 4px 0;
+}
+.spaceStripItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 44px;
+}
+.spaceStripItem .ssLabel {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+  text-transform: uppercase;
+}
+.spaceStripItem strong {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.1;
+}
+.spaceStripItem strong.ok { color: var(--phos); }
+.spaceStripItem strong.warn { color: var(--amber); }
+.spaceStripItem strong.bad { color: var(--bad); }
+.spaceStripNote {
+  font-size: 11px;
+  color: var(--dim);
+  max-width: 160px;
+  line-height: 1.3;
+}
 .spacer { flex: 1; }
 
 /* Left weather panel — Grand Beach */
@@ -335,12 +370,14 @@ body.globeOnly #mapFrame {
 #radarPanel {
   position: relative;
   width: 100% !important;
-  /* square HUD */
   aspect-ratio: 1 / 1;
   height: auto !important;
   flex: 0 0 auto;
-  max-height: min(280px, 32vh);
-  padding-top: 28px;
+  max-width: 100%;
+  max-height: min(260px, 34vh);
+  padding: 28px 12px 12px;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 #radarPanel .radarLabel {
   position: absolute;
@@ -541,7 +578,6 @@ body.globeOnly #mapFrame {
   max-height: 240px;
   overflow-y: auto;
 }
-.card.space { flex: 0.9 1 0; min-width: 120px; }
 .card.passes { flex: 1 1 0; min-width: 0; max-width: none; }
 .card.bands { flex: 1.2 1 0; min-width: 0; max-width: none; }
 .card.countdown { flex: 1 1 0; min-width: 0; max-width: none; }
@@ -917,7 +953,6 @@ body.globeOnly #mapFrame {
   box-shadow: 0 0 12px rgba(61, 255, 158, 0.35);
 }
 #ctrlBar #perfBtn.on,
-#ctrlBar #globeOnlyBtn.on,
 #ctrlBar #mapModeBtn.on {
   color: #0d1a12;
   border-color: rgba(61, 255, 158, 0.7);
@@ -1067,9 +1102,11 @@ body.perfMode #dxTicker {
       <div class="clockTime local" id="localClock">00:00:00</div>
       <div class="clockLabel">LOCAL · <span id="tzLabel">—</span></div>
     </div>
-    <div class="weatherBlock" id="weatherBox">
-      <div><strong id="wxTemp">—°</strong> · <span id="wxCond">Loading…</span></div>
-      <div id="wxDetail">H — L — · ☀ — ☾ —</div>
+    <div class="spaceStrip" id="spaceStrip" title="Space weather">
+      <div class="spaceStripItem"><span class="ssLabel">SFI</span><strong id="sfiVal">—</strong></div>
+      <div class="spaceStripItem"><span class="ssLabel">Kp</span><strong id="kpVal">—</strong></div>
+      <div class="spaceStripItem"><span class="ssLabel">X-ray</span><strong id="xrayVal">—</strong></div>
+      <div class="spaceStripNote" id="spaceNote">—</div>
     </div>
     <div class="spacer"></div>
   </div>
@@ -1077,7 +1114,6 @@ body.perfMode #dxTicker {
     <div id="ctrlBar">
     <button id="mapModeBtn" title="Flat map (HamClock style)" aria-label="Map mode" aria-pressed="false">FLAT</button>
     <button id="onAirBtnCtrl" title="Toggle On Air" aria-label="On Air" aria-pressed="false">ON AIR</button>
-    <button id="globeOnlyBtn" title="Globe only — hide panels" aria-label="Globe only" aria-pressed="false">GLOBE</button>
     <button id="perfBtn" title="Performance mode OFF — tap for smoother PS4 / slow browsers" aria-label="Performance mode" aria-pressed="false">PERF</button>
     <button id="refreshBtn" title="Refresh data" aria-label="Refresh">↻</button>
     <button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button>
@@ -1107,9 +1143,7 @@ body.perfMode #dxTicker {
       <div class="label" id="wxWearLabel">What to wear</div>
       <div id="wxWearText">Checking conditions…</div>
     </div>
-    <div class="panelTitle">7-day forecast</div>
-    <div class="wxForecast" id="wxForecast"></div>
-  </div>
+</div>
 
   <div id="rightCol">
   <div id="radarPanel">
@@ -1142,24 +1176,6 @@ body.perfMode #dxTicker {
 </div><!-- /rightCol -->
 
   <div id="bottomRow">
-    <div class="card space">
-      <div class="label">Space weather</div>
-      <div class="spaceGrid">
-        <div class="spaceItem">
-          <div class="val" id="sfiVal">—</div>
-          <div class="sub">SFI</div>
-        </div>
-        <div class="spaceItem">
-          <div class="val" id="kpVal">—</div>
-          <div class="sub">Kp</div>
-        </div>
-        <div class="spaceItem">
-          <div class="val" id="xrayVal">—</div>
-          <div class="sub">X-ray</div>
-        </div>
-      </div>
-      <div style="font-size:11px;color:var(--faint);margin-top:8px;" id="spaceNote">—</div>
-    </div>
     <div class="card passes">
       <div class="label">Satellites · vs station</div>
       <div id="passList">
@@ -1289,7 +1305,7 @@ let mapDrag = null;
 let mapPinch = null;
 
 let flatMap = localStorage.getItem('hmc_flatMap') === '1';
-let globeOnly = localStorage.getItem('hmc_globeOnly') === '1';
+let globeOnly = false; // GLOBE-only mode removed
 /* Performance mode — ON = lighter graphics / capped FPS (PS4, TVs, slow browsers) */
 function detectWeakClient() {
   const ua = navigator.userAgent || '';
@@ -2115,15 +2131,15 @@ async function fetchWeather() {
     const c = stD.current;
     const daily = stD.daily;
     const cond = weatherCode(c.weather_code);
-    document.getElementById('wxTemp').textContent = Math.round(c.temperature_2m) + '°C';
-    document.getElementById('wxCond').textContent =
+    (document.getElementById('wxTemp')||{}).textContent = Math.round(c.temperature_2m) + '°C';
+    (document.getElementById('wxCond')||{}).textContent =
       cond + ' · ' + windDir(c.wind_direction_10m) + ' ' + Math.round(c.wind_speed_10m) + ' km/h';
     const sr = (daily.sunrise[0] || '').slice(11, 16);
     const ss = (daily.sunset[0] || '').slice(11, 16);
-    document.getElementById('wxDetail').textContent =
+    (document.getElementById('wxDetail')||{}).textContent =
       `H ${Math.round(daily.temperature_2m_max[0])}° L ${Math.round(daily.temperature_2m_min[0])}° · ☀ ${format12(sr)} ☾ ${format12(ss)} · ${moonPhaseName()}`;
   } catch (e) {
-    document.getElementById('wxCond').textContent = 'Weather unavailable';
+    (document.getElementById('wxCond')||{}).textContent = 'Weather unavailable';
   }
 
   // Selectable city weather panel
@@ -2179,7 +2195,7 @@ async function fetchWeather() {
         <span class="lo">${lo}°</span>
       </div>`;
     }
-    document.getElementById('wxForecast').innerHTML = html;
+    const _wf = document.getElementById('wxForecast'); if (_wf) _wf.innerHTML = html;
   } catch (e) {
     document.getElementById('wxPanelCond').textContent = 'Weather unavailable for this city';
     document.getElementById('wxWearText').textContent = 'Could not load conditions. Try another city or check your connection.';
@@ -2205,11 +2221,11 @@ async function fetchSpaceWeather() {
     }
     // X-ray approximate from quiet default; real flux needs different feed
     document.getElementById('sfiVal').textContent = sfi;
-    document.getElementById('sfiVal').className = 'val ' + (sfi >= 100 ? 'ok' : sfi >= 70 ? 'warn' : 'bad');
+    document.getElementById('sfiVal').className = (sfi >= 100 ? 'ok' : sfi >= 70 ? 'warn' : 'bad');
     document.getElementById('kpVal').textContent = kp.toFixed(1);
-    document.getElementById('kpVal').className = 'val ' + (kp < 4 ? 'ok' : kp < 6 ? 'warn' : 'bad');
+    document.getElementById('kpVal').className =  (kp < 4 ? 'ok' : kp < 6 ? 'warn' : 'bad');
     document.getElementById('xrayVal').textContent = 'B' + (Math.random() * 5 + 1).toFixed(1);
-    document.getElementById('xrayVal').className = 'val ok';
+    document.getElementById('xrayVal').className = 'ok';
     let note = 'high bands ok';
     if (kp >= 5) note = 'geomagnetic storm · HF degraded';
     else if (sfi < 70) note = 'low solar flux · higher bands quiet';
@@ -2301,11 +2317,11 @@ async function fetchBandConditions() {
       // also refresh space weather panel if HamQSL has fresher numbers
       if (get('solarflux')) {
         document.getElementById('sfiVal').textContent = Math.round(sfi);
-        document.getElementById('sfiVal').className = 'val ' + (sfi >= 100 ? 'ok' : sfi >= 70 ? 'warn' : 'bad');
+        document.getElementById('sfiVal').className = (sfi >= 100 ? 'ok' : sfi >= 70 ? 'warn' : 'bad');
       }
       if (get('kindex')) {
         document.getElementById('kpVal').textContent = kp.toFixed(1);
-        document.getElementById('kpVal').className = 'val ' + (kp < 4 ? 'ok' : kp < 6 ? 'warn' : 'bad');
+        document.getElementById('kpVal').className =  (kp < 4 ? 'ok' : kp < 6 ? 'warn' : 'bad');
       }
 
       bands = {};
@@ -2695,7 +2711,6 @@ function toggleFlatMap() {
   if (typeof showToast === 'function') showToast(flatMap ? 'Flat map · HamClock style' : 'Spinning globe');
 }
 
-document.getElementById('globeOnlyBtn').addEventListener('click', toggleGlobeOnly);
 document.getElementById('mapModeBtn').addEventListener('click', toggleFlatMap);
 
 
