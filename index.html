@@ -226,7 +226,9 @@ body.globeOnly #mapFrame {
   position: relative;
   width: 100%;
   flex: 0 1 auto;
-  max-height: 52%;
+  max-height: 55%;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -417,6 +419,49 @@ body.globeOnly #mapFrame {
   line-height: 1;
   text-shadow: 0 0 20px rgba(61, 255, 158, 0.4);
 }
+/* Weather temperature — same size as PSK counter, color by heat */
+.wxNow, #wxPanelTemp {
+  font-family: var(--mono);
+  font-size: 42px;
+  font-weight: 800;
+  line-height: 1;
+  margin: 4px 0 2px;
+  letter-spacing: -0.02em;
+  transition: color 0.25s ease, text-shadow 0.25s ease;
+  color: var(--cyan);
+  text-shadow: 0 0 18px rgba(62, 230, 255, 0.35);
+}
+#wxPanelTemp.temp-coldest {
+  color: #f5f8ff;
+  text-shadow: 0 0 22px rgba(255, 255, 255, 0.55);
+}
+#wxPanelTemp.temp-cold {
+  color: #c8e0ff;
+  text-shadow: 0 0 20px rgba(180, 210, 255, 0.5);
+}
+#wxPanelTemp.temp-cool {
+  color: #3aa0ff;
+  text-shadow: 0 0 20px rgba(58, 160, 255, 0.55);
+}
+#wxPanelTemp.temp-warm {
+  color: #ffd84a;
+  text-shadow: 0 0 20px rgba(255, 216, 74, 0.5);
+}
+#wxPanelTemp.temp-hot {
+  color: #ff9a2e;
+  text-shadow: 0 0 20px rgba(255, 154, 46, 0.55);
+}
+#wxPanelTemp.temp-veryhot {
+  color: #ff3b3b;
+  text-shadow: 0 0 22px rgba(255, 59, 59, 0.6);
+}
+.wxNowSub {
+  font-size: 12px;
+  color: var(--dim);
+  margin-bottom: 8px;
+  line-height: 1.35;
+}
+
 .onAirSub {
   font-size: 12px;
   color: var(--dim);
@@ -2062,6 +2107,27 @@ function wearAdvice(tempC, windKmh, code, humidity, placeName) {
   return parts.join(' ');
 }
 
+
+function tempColorClass(celsius) {
+  const t = Number(celsius);
+  if (!Number.isFinite(t)) return 'temp-cool';
+  if (t <= -15) return 'temp-coldest'; // white
+  if (t <= 0) return 'temp-cold';     // blue-white
+  if (t <= 12) return 'temp-cool';    // blue
+  if (t <= 22) return 'temp-warm';    // yellow
+  if (t <= 30) return 'temp-hot';     // orange
+  return 'temp-veryhot';              // red
+}
+function applyWxTempDisplay(celsius, unitLabel) {
+  const el = document.getElementById('wxPanelTemp');
+  if (!el) return;
+  const n = Math.round(Number(celsius));
+  const unit = unitLabel || '°C';
+  el.textContent = (Number.isFinite(n) ? n : '—') + unit;
+  el.classList.remove('temp-coldest', 'temp-cold', 'temp-cool', 'temp-warm', 'temp-hot', 'temp-veryhot');
+  el.classList.add(tempColorClass(celsius));
+}
+
 function updateWxTitle() {
   const t = document.getElementById('wxPanelTitle');
   if (t) t.textContent = 'Weather · ' + (wxLoc.name || '—');
@@ -2178,7 +2244,7 @@ async function fetchWeather() {
     const hum = Math.round(cur.relative_humidity_2m);
 
     updateWxTitle();
-    document.getElementById('wxPanelTemp').textContent = temp + '°C';
+    applyWxTempDisplay(temp, '°C');
     document.getElementById('wxPanelCond').textContent =
       weatherIcon(cur.weather_code) + ' ' + cond + ' · feels ' + feels + '°C · ' +
       windDir(cur.wind_direction_10m) + ' ' + wind + ' km/h';
@@ -2707,7 +2773,11 @@ function toggleGlobeOnly() {
 }
 function applyMapView() {
   flatMap = (mapViewMode === 'flat');
-  mapZoom = flatMap ? flatMapZoom() : 1;
+  if (mapViewMode === 'flat') {
+    if (!(mapZoom > 0.5)) mapZoom = flatMapZoom();
+  } else {
+    mapZoom = 1; // no zoom on globe/azi
+  }
   document.body.classList.toggle('flatMap', mapViewMode === 'flat');
   document.body.classList.toggle('aziMap', mapViewMode === 'azi');
   const btn = document.getElementById('mapModeBtn');
@@ -2843,7 +2913,25 @@ function setMapProjection() {
   const qth = document.getElementById('mapFrameQth');
   if (qth) qth.textContent = ((station && station.call) || '') + ' · ' + ((station && station.grid) || '');
 }
-function zoomMapBy(factor) { setMapZoom((mapZoom || 1) * factor); }
+
+function setMapZoom(z) {
+  const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : (flatMap ? 'flat' : '3d');
+  // Zoom only on flat (Mercator) map — globe and AZI keep fixed scale
+  if (mode !== 'flat') {
+    mapZoom = 1;
+    return;
+  }
+  mapZoom = Math.max(0.55, Math.min(6, Number(z) || 1));
+  try {
+    if (typeof setMapProjection === 'function') setMapProjection();
+    if (typeof drawMap === 'function') drawMap();
+  } catch (e) {}
+}
+function zoomMapBy(factor) {
+  const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : (flatMap ? 'flat' : '3d');
+  if (mode !== 'flat') return; // zoom locked to flat map only
+  setMapZoom((mapZoom || 1) * factor);
+}
 function resetMapView() {
   mapZoom = 1; mapPanLon = 0; mapPanLat = 0; mapTilt = 0;
   mapUserInteract = false; mapRotation = 0;
@@ -2858,6 +2946,8 @@ function bindMapInteraction() {
   if (!canvas || canvas._mapInteractBound) return;
   canvas._mapInteractBound = true;
   canvas.addEventListener('wheel', (e) => {
+    const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : (flatMap ? 'flat' : '3d');
+    if (mode !== 'flat') return; // zoom only on flat map
     e.preventDefault();
     zoomMapBy(e.deltaY > 0 ? 0.9 : 1.1);
   }, { passive: false });
@@ -2902,7 +2992,10 @@ function bindMapInteraction() {
     if (e.touches.length === 2 && mapPinch) {
       e.preventDefault();
       const d = touchDistance(e.touches);
-      if (mapPinch.dist > 0) setMapZoom(mapPinch.zoom * (d / mapPinch.dist));
+      if (mapPinch.dist > 0) {
+        const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : (flatMap ? 'flat' : '3d');
+        if (mode === 'flat') setMapZoom(mapPinch.zoom * (d / mapPinch.dist));
+      }
       return;
     }
     if (e.touches.length === 1 && mapDrag) {
