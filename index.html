@@ -1989,12 +1989,103 @@ function displayTimeZoneLabel(tz) {
   return (tz || 'UTC').split('/').pop().replace(/_/g, ' ');
 }
 
-/* ─── Clocks ─── */
+/* ─── Clocks (synced to atomic / network time servers) ─── */
 function pad(n) { return String(n).padStart(2, '0'); }
+
+/** Offset ms to add to Date.now() so the result matches atomic/network UTC */
+let clockOffsetMs = 0;
+let clockSynced = false;
+let clockSyncSource = '';
+let clockSyncInFlight = false;
+
+/** Current instant corrected to network atomic time */
+function atomicNow() {
+  return new Date(Date.now() + clockOffsetMs);
+}
+
+/**
+ * Sync to public time APIs (UTC from atomic/NTP-backed services).
+ * Measures RTT and applies half-RTT correction for better accuracy.
+ */
+async function syncAtomicClock() {
+  if (clockSyncInFlight) return clockSynced;
+  clockSyncInFlight = true;
+  const endpoints = [
+    {
+      name: 'TimeAPI.io',
+      url: 'https://timeapi.io/api/Time/current/zone?timeZone=UTC',
+      parse: (d) => {
+        if (!d) return null;
+        if (d.dateTime) return Date.parse(d.dateTime);
+        if (d.year && d.month && d.day != null)
+          return Date.UTC(d.year, d.month - 1, d.day, d.hour || 0, d.minute || 0, d.seconds || 0, d.milliSeconds || 0);
+        return null;
+      }
+    },
+    {
+      name: 'WorldTimeAPI',
+      url: 'https://worldtimeapi.org/api/timezone/Etc/UTC',
+      parse: (d) => {
+        if (d && typeof d.unixtime === 'number') return d.unixtime * 1000;
+        if (d && d.datetime) return Date.parse(d.datetime);
+        return null;
+      }
+    },
+    {
+      name: 'WorldTimeAPI-IP',
+      url: 'https://worldtimeapi.org/api/ip',
+      parse: (d) => (d && typeof d.unixtime === 'number') ? d.unixtime * 1000 : null
+    }
+  ];
+
+  let lastErr = null;
+  for (const ep of endpoints) {
+    try {
+      const t0 = performance.now();
+      const localBefore = Date.now();
+      const res = await fetch(ep.url, { cache: 'no-store', mode: 'cors' });
+      if (!res.ok) throw new Error(ep.name + ' HTTP ' + res.status);
+      const data = await res.json();
+      const localAfter = Date.now();
+      const rtt = performance.now() - t0;
+      const serverMs = ep.parse(data);
+      if (serverMs == null || !Number.isFinite(serverMs)) throw new Error(ep.name + ' bad payload');
+      // Assume server timestamp is near response generation; local midpoint ± half RTT
+      const localMid = (localBefore + localAfter) / 2;
+      clockOffsetMs = Math.round(serverMs - localMid);
+      clockSynced = true;
+      clockSyncSource = ep.name + ' · RTT ' + Math.round(rtt) + ' ms · offset ' +
+        (clockOffsetMs >= 0 ? '+' : '') + clockOffsetMs + ' ms';
+      clockSyncInFlight = false;
+      try {
+        const utcEl = document.getElementById('utcClock');
+        if (utcEl) utcEl.title = 'Atomic sync: ' + clockSyncSource;
+        const locEl = document.getElementById('localClock');
+        if (locEl) locEl.title = 'Atomic sync: ' + clockSyncSource;
+      } catch (e) {}
+      if (typeof console !== 'undefined') console.info('[HMC] clock synced via', clockSyncSource);
+      return true;
+    } catch (e) {
+      lastErr = e;
+      if (typeof console !== 'undefined') console.warn('[HMC] clock sync failed', ep.name, e);
+    }
+  }
+  clockSyncInFlight = false;
+  if (!clockSynced && typeof console !== 'undefined') {
+    console.warn('[HMC] atomic clock unreachable — using device time', lastErr);
+  }
+  return clockSynced;
+}
+
 function tickClocks() {
-  const now = new Date();
-  document.getElementById('utcClock').textContent =
-    pad(now.getUTCHours()) + ':' + pad(now.getUTCMinutes()) + ':' + pad(now.getUTCSeconds());
+  const now = atomicNow();
+  const utcEl = document.getElementById('utcClock');
+  const locEl = document.getElementById('localClock');
+  if (utcEl) {
+    utcEl.textContent =
+      pad(now.getUTCHours()) + ':' + pad(now.getUTCMinutes()) + ':' + pad(now.getUTCSeconds());
+  }
+  if (!locEl) return;
   try {
     const parts = new Intl.DateTimeFormat('en-GB', {
       timeZone: effectiveTimeZone(station.tz),
@@ -2003,17 +2094,17 @@ function tickClocks() {
     const h = parts.find(p => p.type === 'hour').value;
     const m = parts.find(p => p.type === 'minute').value;
     const s = parts.find(p => p.type === 'second').value;
-    document.getElementById('localClock').textContent = h + ':' + m + ':' + s;
+    locEl.textContent = h + ':' + m + ':' + s;
   } catch {
     // Fallback: force UTC−5 for Manitoba if Intl rejects Etc/GMT+5
     const z = station.tz || '';
     if (z === 'America/Winnipeg' || z === 'Canada/Central') {
       const ms = now.getTime() - 5 * 3600 * 1000;
       const d = new Date(ms);
-      document.getElementById('localClock').textContent =
+      locEl.textContent =
         pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
     } else {
-      document.getElementById('localClock').textContent =
+      locEl.textContent =
         pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
     }
   }
@@ -4866,6 +4957,7 @@ function boot() {
   });
   // Clocks first so UI is never stuck at 00:00:00
   safe('clocks', () => { tickClocks(); setInterval(tickClocks, 1000); });
+  safe('atomicClock', () => { syncAtomicClock().then(() => tickClocks()); setInterval(() => { syncAtomicClock().then(() => tickClocks()); }, 10 * 60 * 1000); });
   safe('wxPicker', () => typeof initWxCityPicker === 'function' && initWxCityPicker());
   safe('countdown', () => typeof initCountdown === 'function' && initCountdown());
   setInterval(() => { try { if (typeof tickCountdown === 'function') tickCountdown(); } catch (e) {} }, 1000);
