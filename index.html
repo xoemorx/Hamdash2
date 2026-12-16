@@ -411,6 +411,17 @@ body.globeOnly #mapFrame {
   margin-bottom: 10px;
   font-weight: 600;
 }
+
+.clockSync {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--phos);
+  opacity: 0.85;
+  margin-top: 2px;
+  text-transform: uppercase;
+}
+
 .onAirCount {
   font-family: var(--mono);
   font-size: 42px;
@@ -1145,6 +1156,7 @@ body.perfMode #dxTicker {
     <div class="clockBlock">
       <div class="clockTime local" id="localClock">00:00:00</div>
       <div class="clockLabel">LOCAL · <span id="tzLabel">—</span></div>
+      <div class="clockSync" id="clockSyncStatus" title="Wave Ceptor-class UTC (same timescale as WWVB/JJY/DCF77)">SYNC…</div>
     </div>
     <div class="spaceStrip" id="spaceStrip" title="Space weather">
       <div class="spaceStripItem"><span class="ssLabel">SFI</span><strong id="sfiVal">—</strong></div>
@@ -1997,6 +2009,37 @@ let clockOffsetMs = 0;
 let clockSynced = false;
 let clockSyncSource = '';
 let clockSyncInFlight = false;
+let clockWaveStation = 'WWVB'; // regional Wave Ceptor radio station label
+
+/**
+ * Casio Wave Ceptor receives LF radio time signals — not internet NTP.
+ * Stations (Multi-Band 6):
+ *   WWVB  60 kHz  Fort Collins, CO     · NIST  (North America — used in Manitoba)
+ *   JJY   40/60 kHz Fukushima / Hagane · NICT  (Japan)
+ *   DCF77 77.5 kHz Mainflingen         · PTB   (Germany)
+ *   MSF   60 kHz  Anthorn, UK          · NPL
+ *   BPC   68.5 kHz Shangqiu            · NTSC  (China)
+ * Browsers cannot receive those radio carriers. We sync over HTTPS to public
+ * UTC APIs that track the same atomic timescale those transmitters broadcast
+ * (UTC / UTC(NIST) class). For a Winnipeg station, the radio equivalent is WWVB.
+ */
+function waveCeptorStationFor(tz, lat, lon) {
+  const z = (tz || '').toLowerCase();
+  const la = Number(lat), lo = Number(lon);
+  // Europe
+  if (z.startsWith('europe/') || (Number.isFinite(la) && Number.isFinite(lo) && la > 35 && la < 72 && lo > -15 && lo < 40))
+    return { id: 'DCF77/MSF', detail: 'PTB DCF77 77.5 kHz / NPL MSF 60 kHz' };
+  // Japan / Korea / Taiwan area
+  if (z.startsWith('asia/tokyo') || z.startsWith('asia/seoul') || z.includes('taipei') ||
+      (Number.isFinite(la) && Number.isFinite(lo) && la > 20 && la < 50 && lo > 120 && lo < 150))
+    return { id: 'JJY', detail: 'NICT JJY 40/60 kHz' };
+  // China
+  if (z.startsWith('asia/shanghai') || z.startsWith('asia/hong_kong') || z.includes('beijing') ||
+      (Number.isFinite(la) && Number.isFinite(lo) && la > 18 && la < 54 && lo > 73 && lo < 135))
+    return { id: 'BPC', detail: 'NTSC BPC 68.5 kHz' };
+  // Default North America (Manitoba, Winnipeg, most of Canada/US)
+  return { id: 'WWVB', detail: 'NIST WWVB 60 kHz · Fort Collins, CO' };
+}
 
 /** Current instant corrected to network atomic time */
 function atomicNow() {
@@ -2004,13 +2047,35 @@ function atomicNow() {
 }
 
 /**
- * Sync to public time APIs (UTC from atomic/NTP-backed services).
- * Measures RTT and applies half-RTT correction for better accuracy.
+ * Sync clocks to HTTPS UTC services that track the same atomic timescale
+ * as Wave Ceptor radio stations (UTC / UTC(NIST) class). Half-RTT correction.
  */
 async function syncAtomicClock() {
   if (clockSyncInFlight) return clockSynced;
   clockSyncInFlight = true;
+
+  const wave = waveCeptorStationFor(
+    (typeof station !== 'undefined' && station && station.tz) || 'America/Winnipeg',
+    (typeof station !== 'undefined' && station && station.lat),
+    (typeof station !== 'undefined' && station && station.lon)
+  );
+  clockWaveStation = wave.id;
+
+  // Public HTTPS time APIs (browser-safe). Prefer reliable JSON UTC sources.
+  // These are not the LF transmitters themselves — browsers cannot open WWVB/JJY —
+  // but they deliver the same UTC the transmitters encode.
   const endpoints = [
+    {
+      name: 'UTCTime.app',
+      url: 'https://utctime.app/api/now',
+      parse: (d) => {
+        if (!d) return null;
+        if (typeof d.unix_ms === 'number') return d.unix_ms;
+        if (typeof d.unix === 'number') return d.unix * 1000;
+        if (d.utc_iso) return Date.parse(d.utc_iso);
+        return null;
+      }
+    },
     {
       name: 'TimeAPI.io',
       url: 'https://timeapi.io/api/Time/current/zone?timeZone=UTC',
@@ -2030,11 +2095,6 @@ async function syncAtomicClock() {
         if (d && d.datetime) return Date.parse(d.datetime);
         return null;
       }
-    },
-    {
-      name: 'WorldTimeAPI-IP',
-      url: 'https://worldtimeapi.org/api/ip',
-      parse: (d) => (d && typeof d.unixtime === 'number') ? d.unixtime * 1000 : null
     }
   ];
 
@@ -2050,20 +2110,28 @@ async function syncAtomicClock() {
       const rtt = performance.now() - t0;
       const serverMs = ep.parse(data);
       if (serverMs == null || !Number.isFinite(serverMs)) throw new Error(ep.name + ' bad payload');
-      // Assume server timestamp is near response generation; local midpoint ± half RTT
       const localMid = (localBefore + localAfter) / 2;
       clockOffsetMs = Math.round(serverMs - localMid);
       clockSynced = true;
-      clockSyncSource = ep.name + ' · RTT ' + Math.round(rtt) + ' ms · offset ' +
+      clockSyncSource =
+        'Wave Ceptor class · ' + wave.id + ' (' + wave.detail + ') · via ' + ep.name +
+        ' · RTT ' + Math.round(rtt) + ' ms · offset ' +
         (clockOffsetMs >= 0 ? '+' : '') + clockOffsetMs + ' ms';
       clockSyncInFlight = false;
       try {
+        const tip = clockSyncSource;
         const utcEl = document.getElementById('utcClock');
-        if (utcEl) utcEl.title = 'Atomic sync: ' + clockSyncSource;
         const locEl = document.getElementById('localClock');
-        if (locEl) locEl.title = 'Atomic sync: ' + clockSyncSource;
+        if (utcEl) utcEl.title = tip;
+        if (locEl) locEl.title = tip;
+        // Optional small status under clocks if element exists
+        const st = document.getElementById('clockSyncStatus');
+        if (st) {
+          st.textContent = 'SYNC · ' + wave.id;
+          st.title = tip;
+        }
       } catch (e) {}
-      if (typeof console !== 'undefined') console.info('[HMC] clock synced via', clockSyncSource);
+      if (typeof console !== 'undefined') console.info('[HMC] clock synced', clockSyncSource);
       return true;
     } catch (e) {
       lastErr = e;
@@ -2072,7 +2140,7 @@ async function syncAtomicClock() {
   }
   clockSyncInFlight = false;
   if (!clockSynced && typeof console !== 'undefined') {
-    console.warn('[HMC] atomic clock unreachable — using device time', lastErr);
+    console.warn('[HMC] atomic/network clock unreachable — using device time', lastErr);
   }
   return clockSynced;
 }
