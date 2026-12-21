@@ -1169,7 +1169,6 @@ body.perfMode #dxTicker {
 
     <div id="ctrlBar">
     <button id="mapModeBtn" title="Cycle map: FLAT → 3D → AZI" aria-label="Map mode" aria-pressed="false">FLAT</button>
-    <button id="onAirBtnCtrl" title="Toggle On Air" aria-label="On Air" aria-pressed="false">ON AIR</button>
     <button id="perfBtn" title="Performance mode OFF — tap for smoother PS4 / slow browsers" aria-label="Performance mode" aria-pressed="false">PERF</button>
     <button id="refreshBtn" title="Refresh data" aria-label="Refresh">↻</button>
     <button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button>
@@ -1179,12 +1178,7 @@ body.perfMode #dxTicker {
   <div id="leftCol">
   <div id="wxPanel">
     <div class="wxLocBar">
-      <div class="panelTitle" id="wxPanelTitle">Weather · Grand Beach, MB</div>
-      <button type="button" class="wxChangeBtn" id="wxChangeBtn" title="Change city">Change</button>
-    </div>
-    <div class="wxSearchWrap" id="wxSearchWrap">
-      <input type="text" id="wxCityInput" placeholder="City name (e.g. Tokyo, London, Winnipeg)" autocomplete="off" />
-      <div class="wxSearchResults" id="wxSearchResults"></div>
+      <div class="panelTitle" id="wxPanelTitle">Weather · Station</div>
     </div>
     <div class="wxNow" id="wxPanelTemp">—°</div>
     <div class="wxNowSub" id="wxPanelCond">Loading…</div>
@@ -2094,7 +2088,6 @@ document.addEventListener('keydown', (e) => {
     if (!overlay.classList.contains('hidden')) closeSetup();
     else openSetup();
   }
-  if (e.key === 'r' || e.key === 'R') toggleOnAir();
   if (e.key === ' ') {
     e.preventDefault();
     paused = !paused;
@@ -2128,6 +2121,7 @@ function applyStation() {
   set('tzLabel', displayTimeZoneLabel(station.tz));
   set('mapFrameQth', (station.call || '') + ' · ' + (station.grid || ''));
   document.title = station.call + ' Mission Control';
+  try { if (typeof syncWeatherToStation === 'function') syncWeatherToStation(); } catch (e) {}
   try { if (typeof updateSatPanel === 'function') updateSatPanel(); } catch (e) {}
   try { if (typeof tickCountdown === 'function') tickCountdown(); } catch (e) {}
 }
@@ -2490,6 +2484,7 @@ function initWxCityPicker() {
   const btn = document.getElementById('wxChangeBtn');
   const wrap = document.getElementById('wxSearchWrap');
   const input = document.getElementById('wxCityInput');
+  if (!btn || !wrap || !input) return; // weather locked to station location
   let timer = null;
   btn.addEventListener('click', () => {
     wrap.classList.toggle('open');
@@ -2512,7 +2507,30 @@ function initWxCityPicker() {
   updateWxTitle();
 }
 
+
+/** Weather always follows the station QTH (city / lat-lon / grid). */
+function syncWeatherToStation() {
+  const name = (station && station.town && station.town !== '—')
+    ? station.town
+    : ((station && station.grid) ? station.grid : 'Station');
+  wxLoc = {
+    name: name,
+    lat: Number(station.lat),
+    lon: Number(station.lon),
+    tz: (station && station.tz) || 'UTC',
+    country: ''
+  };
+  if (!Number.isFinite(wxLoc.lat) || !Number.isFinite(wxLoc.lon)) {
+    wxLoc.lat = DEFAULTS.lat;
+    wxLoc.lon = DEFAULTS.lon;
+  }
+  try { if (typeof saveWxLoc === 'function') saveWxLoc(wxLoc); } catch (e) {}
+  try { if (typeof updateWxTitle === 'function') updateWxTitle(); } catch (e) {}
+}
+
 async function fetchWeather() {
+  // Always show weather for the current station location
+  try { syncWeatherToStation(); } catch (e) {}
   try {
     // Top bar: station location
     const stUrl = `https://api.open-meteo.com/v1/forecast?latitude=${station.lat}&longitude=${station.lon}&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,relative_humidity_2m,apparent_temperature&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,weather_code,precipitation_sum,wind_speed_10m_max&timezone=${encodeURIComponent(effectiveTimeZone(station.tz))}&temperature_unit=celsius&wind_speed_unit=kmh&forecast_days=7`;
