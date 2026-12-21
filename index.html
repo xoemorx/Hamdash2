@@ -1087,33 +1087,117 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
 
 /* Default already landscape grid: top | left map right | bot | tick */
 
-/* Short landscape (laptops, consoles 1080p, phones landscape) */
+/* Short landscape (laptops, consoles, tablets landscape) */
 @media (orientation: landscape) and (max-height: 700px) {
   #stage {
-    grid-template-columns: minmax(180px, 22vw) minmax(0, 1fr) minmax(180px, 24vw);
-    grid-template-rows: 52px minmax(0, 1fr) 120px 30px;
-    gap: 6px;
-    padding: 6px;
+    grid-template-columns: minmax(160px, 20vw) minmax(0, 1fr) minmax(160px, 22vw);
+    grid-template-rows: auto minmax(0, 1fr) minmax(100px, 26vh) 28px;
+    gap: 5px;
+    padding: 5px;
   }
   #topBar {
-    min-height: 48px;
-    padding: 4px 10px;
-    padding-right: 56px;
+    min-height: 0;
+    max-height: none;
+    height: auto;
+    padding: 4px 8px;
+    padding-right: 52px;
+    gap: 8px 12px;
+    flex-wrap: nowrap;
+    align-items: center;
+    overflow: hidden;
   }
-  body.ctrlOpen #topBar { padding-right: min(300px, 40vw); }
-  .callsign { font-size: 22px; }
-  .clockTime { font-size: 22px; }
-  .subCall { font-size: 10px; }
-  #mapFrame { min-height: 160px; }
-  #rightCol #radarPanel,
-  #radarPanel {
-    max-height: min(160px, 28vh);
-    padding-top: 22px;
+  body.ctrlOpen #topBar { padding-right: 52px; }
+  #topBar .callsignBlock { min-width: 0; flex: 0 1 auto; max-width: 22%; }
+  #topBar .clockBlock { flex: 0 0 auto; min-width: 0; }
+  #topBar .spaceStrip {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 8px;
+    overflow: hidden;
   }
-  #activityPanel { min-height: 0; }
-  #bottomRow .card { max-height: 110px; padding: 8px; }
-  #dxTicker { height: 30px; min-height: 30px; max-height: 30px; }
+  .callsign { font-size: 18px; }
+  .clockTime { font-size: 18px; white-space: nowrap; }
+  .clockLabel { font-size: 8px; margin-top: 1px; letter-spacing: 0.1em; }
+  .clockSync { display: none; }
+  .subCall { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Hide "MISSION CONTROL" tagline on short screens */
+  .callsignBlock .subCall:last-of-type { display: none; }
+  .spaceStripItem strong { font-size: 14px; }
+  .spaceStripItem .ssLabel { font-size: 8px; }
+  .spaceStripNote {
+    font-size: 10px;
+    max-width: 12vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #mapFrame { min-height: 120px; }
+  #leftCol, #rightCol {
+    min-height: 0;
+    overflow: hidden;
+  }
+  #wxPanel {
+    max-height: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 10px;
+  }
+  #sunPanel {
+    max-height: 42%;
+    min-height: 72px;
+    flex: 0 1 auto;
+    padding: 6px 8px;
+  }
+  #sunImgWrap { min-height: 40px; }
+  #activityPanel {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 10px;
+  }
+  .wxNow, #wxPanelTemp { font-size: 28px; }
+  .onAirCount { font-size: 28px; }
+  #bottomRow .card { max-height: 100%; padding: 6px 8px; overflow-y: auto; }
+  #dxTicker { height: 28px; min-height: 28px; max-height: 28px; }
+  #ctrlBar { top: 6px; right: 6px; }
   #ctrlBar button { height: 28px; min-width: 28px; font-size: 10px; }
+}
+
+/* Phone landscape — very short height, aggressive de-clutter */
+@media (orientation: landscape) and (max-height: 480px) {
+  #stage {
+    grid-template-columns: minmax(130px, 18vw) minmax(0, 1fr) minmax(140px, 20vw);
+    grid-template-rows: auto minmax(0, 1fr) minmax(84px, 32vh) 24px;
+    gap: 4px;
+    padding: 4px;
+  }
+  #topBar {
+    padding: 3px 6px;
+    padding-right: 46px;
+    gap: 6px 8px;
+  }
+  #topBar .callsignBlock { max-width: 18%; }
+  .callsign { font-size: 14px; }
+  .subCall { font-size: 8px; }
+  .clockTime { font-size: 15px; }
+  .clockLabel { font-size: 7px; }
+  .spaceStripItem { min-width: 36px; }
+  .spaceStripItem strong { font-size: 12px; }
+  .spaceStripNote { display: none; } /* note was truncating into "high bands o" */
+  #wxPanel { padding: 6px 8px; }
+  .wxNow, #wxPanelTemp { font-size: 22px; }
+  .wxNowSub, .wxMeta, .wxWear { font-size: 10px; }
+  #sunPanel { min-height: 56px; max-height: 38%; }
+  #sunModes button { padding: 2px 5px; font-size: 8px; }
+  .onAirCount { font-size: 22px; }
+  .onAirSub { font-size: 10px; }
+  #bottomRow .card { padding: 4px 6px; }
+  #bottomRow .label { font-size: 9px; }
+  .cdDigits { font-size: 16px; }
+  #dxTicker { height: 24px; min-height: 24px; max-height: 24px; font-size: 11px; }
+  #ctrlBar { top: 4px; right: 4px; padding: 2px; }
+  #ctrlBar #ctrlToggle { min-width: 30px; width: 30px; height: 28px; }
+  #ctrlBar button { height: 26px; min-width: 26px; font-size: 9px; padding: 0 6px; }
 }
 
 /* Comfortable landscape */
