@@ -64,7 +64,7 @@ html, body {
   max-height: 72px;
   display: flex; align-items: center; gap: 16px;
   padding: 6px 14px;
-  padding-right: 300px;
+  padding-right: 56px; /* room for retractable ☰ control */
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -72,6 +72,9 @@ html, body {
   pointer-events: none;
   backdrop-filter: blur(12px);
   overflow: hidden;
+}
+body.ctrlOpen #topBar {
+  padding-right: min(320px, 42vw);
 }
 #topBar > * { pointer-events: auto; }
 #mapFrame {
@@ -1095,8 +1098,9 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
   #topBar {
     min-height: 48px;
     padding: 4px 10px;
-    padding-right: 280px;
+    padding-right: 56px;
   }
+  body.ctrlOpen #topBar { padding-right: min(300px, 40vw); }
   .callsign { font-size: 22px; }
   .clockTime { font-size: 22px; }
   .subCall { font-size: 10px; }
@@ -1166,13 +1170,26 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
     max-height: none;
     height: auto;
     padding: 8px 10px;
-    padding-right: 10px;
+    padding-right: 52px; /* clear of fixed ☰ */
     flex-wrap: wrap;
-    gap: 8px 12px;
+    gap: 6px 10px;
     align-items: flex-start;
+    overflow: visible;
   }
-  #topBar .callsignBlock { flex: 1 1 140px; min-width: 0; }
-  #topBar .clockBlock { flex: 0 1 auto; }
+  body.ctrlOpen #topBar { padding-right: 52px; } /* expanded menu overlays; keep clocks clear */
+  #topBar .callsignBlock {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: calc(100% - 4px);
+    padding-right: 0;
+  }
+  /* Both clocks on a full-width row under callsign — never clipped by ☰ */
+  #topBar .clockBlock {
+    flex: 1 1 42%;
+    min-width: 118px;
+    max-width: 48%;
+    text-align: left;
+  }
   #topBar .spaceStrip {
     flex: 1 1 100%;
     max-width: none;
@@ -1180,7 +1197,11 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
     margin-top: 2px;
   }
   .callsign { font-size: 22px; }
-  .clockTime { font-size: 20px; }
+  .clockTime {
+    font-size: 22px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
   .subCall { font-size: 10px; }
   .clockLabel { font-size: 9px; }
   .clockSync { font-size: 8px; }
@@ -1265,7 +1286,8 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
     max-height: 260px;
   }
   .callsign { font-size: 18px; }
-  .clockTime { font-size: 16px; }
+  .clockTime { font-size: 18px; letter-spacing: 0.03em; }
+  #topBar .clockBlock { min-width: 110px; }
   .wxNow, #wxPanelTemp { font-size: 32px; }
   #sunPanel { max-height: 160px; min-height: 100px; }
   #topBar .spaceStrip { font-size: 10px; }
@@ -2236,6 +2258,7 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
   try { open = localStorage.getItem('hmc_ctrlOpen') === '1'; } catch (e) {}
   function apply() {
     bar.classList.toggle('collapsed', !open);
+    document.body.classList.toggle('ctrlOpen', !!open);
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     btn.title = open ? 'Hide controls' : 'Show controls';
     btn.textContent = open ? '›' : '☰';
