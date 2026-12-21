@@ -120,6 +120,14 @@ body.ctrlOpen #topBar {
   height: 100%;
   display: block;
   opacity: 1;
+  touch-action: none; /* pinch/drag handled by JS — works in fullscreen */
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#mapCanvas.isDragging { cursor: grabbing; }
+#mapFrame {
+  touch-action: none;
 }
 body.globeOnly #stage {
   grid-template-columns: 1fr;
@@ -3654,78 +3662,150 @@ function touchDistance(touches) {
   const a = touches[0], b = touches[1];
   return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
 }
+function isFlatMapMode() {
+  return ((typeof mapViewMode !== 'undefined') ? mapViewMode : (flatMap ? 'flat' : '3d')) === 'flat';
+}
+
 function bindMapInteraction() {
   const canvas = document.getElementById('mapCanvas');
+  const frame = document.getElementById('mapFrame') || canvas;
   if (!canvas || canvas._mapInteractBound) return;
   canvas._mapInteractBound = true;
-  canvas.addEventListener('wheel', (e) => {
-    const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : (flatMap ? 'flat' : '3d');
-    if (mode !== 'flat') return; // zoom only on flat map
+
+  const localXY = (clientX, clientY) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: clientX - r.left, y: clientY - r.top, r };
+  };
+
+  // —— PC: mouse wheel zoom (flat only) ——
+  const onWheel = (e) => {
+    if (!isFlatMapMode()) return;
     e.preventDefault();
-    zoomMapBy(e.deltaY > 0 ? 0.9 : 1.1);
-  }, { passive: false });
+    e.stopPropagation();
+    // Smooth, direction-aware; trackpads send small deltas
+    const dy = e.deltaY;
+    const factor = dy > 0 ? (dy > 40 ? 0.85 : 0.92) : (dy < -40 ? 1.18 : 1.08);
+    zoomMapBy(factor);
+  };
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  frame.addEventListener('wheel', onWheel, { passive: false });
+
+  // —— Drag pan ——
   const startDrag = (x, y) => {
-    mapDrag = { x, y, panLon: mapPanLon, panLat: mapPanLat, tilt: mapTilt };
+    mapDrag = { x, y, panLon: mapPanLon || 0, panLat: mapPanLat || 0, tilt: mapTilt || 0 };
     mapUserInteract = true;
     canvas.classList.add('isDragging');
   };
   const moveDrag = (x, y) => {
     if (!mapDrag) return;
     const dx = x - mapDrag.x, dy = y - mapDrag.y;
-    const sens = 0.25 / Math.max(0.5, mapZoom || 1);
+    const sens = 0.28 / Math.max(0.55, mapZoom || 1);
     mapPanLon = mapDrag.panLon - dx * sens;
-    if (flatMap) mapPanLat = Math.max(-80, Math.min(80, mapDrag.panLat + dy * sens));
-    else mapTilt = Math.max(-40, Math.min(40, mapDrag.tilt + dy * sens));
+    if (isFlatMapMode()) {
+      mapPanLat = Math.max(-80, Math.min(80, mapDrag.panLat + dy * sens));
+    } else {
+      mapTilt = Math.max(-40, Math.min(40, mapDrag.tilt + dy * sens));
+    }
   };
-  const endDrag = () => { mapDrag = null; canvas.classList.remove('isDragging'); };
+  const endDrag = () => {
+    mapDrag = null;
+    canvas.classList.remove('isDragging');
+  };
+
+  // Left-click drag (pan). Right-click = zoom out once (flat).
   canvas.addEventListener('mousedown', (e) => {
+    if (e.button === 2) {
+      if (isFlatMapMode()) {
+        e.preventDefault();
+        zoomMapBy(0.85);
+      }
+      return;
+    }
     if (e.button !== 0) return;
-    const r = canvas.getBoundingClientRect();
-    startDrag(e.clientX - r.left, e.clientY - r.top);
+    const p = localXY(e.clientX, e.clientY);
+    startDrag(p.x, p.y);
   });
   window.addEventListener('mousemove', (e) => {
     if (!mapDrag) return;
-    const r = canvas.getBoundingClientRect();
-    moveDrag(e.clientX - r.left, e.clientY - r.top);
+    const p = localXY(e.clientX, e.clientY);
+    moveDrag(p.x, p.y);
   });
   window.addEventListener('mouseup', endDrag);
-  canvas.addEventListener('touchstart', (e) => {
+  canvas.addEventListener('contextmenu', (e) => {
+    if (isFlatMapMode()) e.preventDefault();
+  });
+  // Double-click zoom in (flat)
+  canvas.addEventListener('dblclick', (e) => {
+    if (!isFlatMapMode()) return;
+    e.preventDefault();
+    zoomMapBy(1.25);
+  });
+
+  // —— Touch: 1-finger pan, 2-finger pinch zoom (flat only) ——
+  // Bind on frame + canvas so fullscreen / stacked layers still receive events
+  const onTouchStart = (e) => {
     if (!e.touches) return;
-    if (e.touches.length === 2) {
-      mapPinch = { dist: touchDistance(e.touches), zoom: mapZoom || 1 };
-      mapDrag = null; e.preventDefault(); return;
+    if (e.touches.length >= 2) {
+      e.preventDefault();
+      mapDrag = null;
+      mapPinch = {
+        dist: Math.max(1, touchDistance(e.touches)),
+        zoom: mapZoom || 1
+      };
+      return;
     }
     if (e.touches.length === 1) {
-      const r = canvas.getBoundingClientRect();
-      startDrag(e.touches[0].clientX - r.left, e.touches[0].clientY - r.top);
+      const p = localXY(e.touches[0].clientX, e.touches[0].clientY);
+      startDrag(p.x, p.y);
     }
-  }, { passive: false });
-  canvas.addEventListener('touchmove', (e) => {
+  };
+  const onTouchMove = (e) => {
     if (!e.touches) return;
-    if (e.touches.length === 2 && mapPinch) {
+    if (e.touches.length >= 2) {
       e.preventDefault();
-      const d = touchDistance(e.touches);
-      if (mapPinch.dist > 0) {
-        const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : (flatMap ? 'flat' : '3d');
-        if (mode === 'flat') setMapZoom(mapPinch.zoom * (d / mapPinch.dist));
+      if (!mapPinch) {
+        mapPinch = { dist: Math.max(1, touchDistance(e.touches)), zoom: mapZoom || 1 };
+      }
+      const d = Math.max(1, touchDistance(e.touches));
+      if (isFlatMapMode() && mapPinch.dist > 0) {
+        // Direct zoom — no intermediate function that might early-return incorrectly
+        mapZoom = Math.max(0.55, Math.min(6, mapPinch.zoom * (d / mapPinch.dist)));
       }
       return;
     }
     if (e.touches.length === 1 && mapDrag) {
       e.preventDefault();
-      const r = canvas.getBoundingClientRect();
-      moveDrag(e.touches[0].clientX - r.left, e.touches[0].clientY - r.top);
+      const p = localXY(e.touches[0].clientX, e.touches[0].clientY);
+      moveDrag(p.x, p.y);
     }
-  }, { passive: false });
-  canvas.addEventListener('touchend', (e) => {
-    if (!e.touches || e.touches.length < 2) mapPinch = null;
-    if (!e.touches || e.touches.length === 0) endDrag();
+  };
+  const onTouchEnd = (e) => {
+    const n = (e.touches && e.touches.length) || 0;
+    if (n < 2) mapPinch = null;
+    if (n === 0) endDrag();
+    // If one finger remains after pinch, start a new drag from it
+    if (n === 1) {
+      const p = localXY(e.touches[0].clientX, e.touches[0].clientY);
+      startDrag(p.x, p.y);
+    }
+  };
+
+  const touchOpts = { passive: false, capture: true };
+  [canvas, frame].forEach((el) => {
+    if (!el || el._hmcTouchBound) return;
+    el._hmcTouchBound = true;
+    el.addEventListener('touchstart', onTouchStart, touchOpts);
+    el.addEventListener('touchmove', onTouchMove, touchOpts);
+    el.addEventListener('touchend', onTouchEnd, touchOpts);
+    el.addEventListener('touchcancel', onTouchEnd, touchOpts);
   });
+
+  // Optional on-screen zoom buttons (if present in DOM)
   const zin = document.getElementById('mapZoomIn');
   const zout = document.getElementById('mapZoomOut');
   const zrst = document.getElementById('mapZoomReset');
-  if (zin) zin.addEventListener('click', (e) => { e.stopPropagation(); zoomMapBy(1.25); });
-  if (zout) zout.addEventListener('click', (e) => { e.stopPropagation(); zoomMapBy(0.8); });
+  if (zin) zin.addEventListener('click', (e) => { e.stopPropagation(); if (isFlatMapMode()) zoomMapBy(1.25); });
+  if (zout) zout.addEventListener('click', (e) => { e.stopPropagation(); if (isFlatMapMode()) zoomMapBy(0.8); });
   if (zrst) zrst.addEventListener('click', (e) => { e.stopPropagation(); resetMapView(); });
 }
 
@@ -4267,7 +4347,11 @@ function drawMap() {
   if (mode === 'flat') {
     const lat = Math.max(-72, Math.min(72, lat0 + (mapPanLat || 0)));
     const lon = lon0 + (mapPanLon || 0);
-    // Mercator: longitude via rotate, latitude via center — always from current station
+    // Live zoom + pan every frame (pinch / wheel / drag)
+    const z = (typeof flatMapZoom === 'function' ? flatMapZoom() : 1.35) * Math.max(0.55, Math.min(6, mapZoom || 1));
+    const pad = 8 * dpr;
+    const scale = ((w - 2 * pad) / (2 * Math.PI)) * z;
+    if (typeof projection.scale === 'function') projection.scale(scale);
     if (typeof projection.center === 'function') projection.center([0, lat]);
     projection.rotate([-lon, 0]);
   } else if (mode === 'azi') {
