@@ -1137,27 +1137,79 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
     min-height: 0;
     overflow: hidden;
   }
+  /* Compact weather: keep temperature readable */
   #wxPanel {
-    max-height: 48%;
-    flex: 0 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 8px 10px;
-  }
-  #sunPanel {
     max-height: none;
-    min-height: 150px;
-    flex: 1 1 auto;
-    padding: 6px 8px;
+    flex: 0 0 auto;
+    min-height: 0;
     overflow: hidden;
+    padding: 6px 8px;
   }
-  #sunImgWrap {
-    min-height: 90px;
+  #wxPanel .wxLocBar .panelTitle {
+    font-size: 9px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #wxPanel .wxNow, #wxPanel #wxPanelTemp {
+    font-size: 26px;
+    margin: 2px 0 0;
+  }
+  #wxPanel .wxNowSub {
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 0;
+  }
+  #wxPanel .wxMeta,
+  #wxPanel .wxWear { display: none; }
+
+  /* Square click-to-cycle sun disc */
+  #sunPanel {
     flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    padding: 4px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
   }
-  #sunImg {
-    min-height: 80px;
-    max-height: 140px;
+  #sunPanel .sunTitle,
+  #sunPanel #sunModes,
+  #sunPanel #sunCaption { display: none; }
+  #sunPanel #sunImgWrap {
+    flex: 0 0 auto;
+    width: min(100%, 22vh, 160px);
+    height: min(100%, 22vh, 160px);
+    min-height: 0;
+    aspect-ratio: 1 / 1;
+    border-radius: 10px;
+    cursor: pointer;
+    position: relative;
+  }
+  #sunPanel #sunImgWrap::after {
+    content: 'tap · cycle';
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    padding: 3px 0;
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: 0.08em;
+    text-align: center;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.75);
+    background: linear-gradient(transparent, rgba(0,0,0,0.65));
+    pointer-events: none;
+  }
+  #sunPanel #sunImg {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+    object-fit: cover;
   }
   #activityPanel {
     min-height: 0;
@@ -1193,22 +1245,13 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
   .spaceStripItem { min-width: 36px; }
   .spaceStripItem strong { font-size: 12px; }
   .spaceStripNote { display: none; } /* note was truncating into "high bands o" */
-  #wxPanel {
-    padding: 6px 8px;
-    max-height: 45%;
-    flex: 0 1 auto;
-    overflow-y: auto;
+  #wxPanel { padding: 4px 6px; }
+  #wxPanel .wxNow, #wxPanel #wxPanelTemp { font-size: 22px; }
+  #wxPanel .wxNowSub { font-size: 9px; }
+  #sunPanel #sunImgWrap {
+    width: min(100%, 28vh, 120px);
+    height: min(100%, 28vh, 120px);
   }
-  .wxNow, #wxPanelTemp { font-size: 22px; }
-  .wxNowSub, .wxMeta, .wxWear { font-size: 10px; }
-  #sunPanel {
-    min-height: 120px;
-    max-height: none;
-    flex: 1 1 auto;
-  }
-  #sunImgWrap { min-height: 72px; }
-  #sunImg { min-height: 64px; max-height: 100px; }
-  #sunModes button { padding: 2px 5px; font-size: 8px; }
   .onAirCount { font-size: 22px; }
   .onAirSub { font-size: 10px; }
   #bottomRow .card { padding: 4px 6px; }
@@ -3738,6 +3781,14 @@ function applySunMode(mode) {
     img.src = info.url + bust;
   }
 }
+function cycleSunMode() {
+  const keys = Object.keys(SUN_MODES);
+  const i = Math.max(0, keys.indexOf(sunMode));
+  applySunMode(keys[(i + 1) % keys.length]);
+  const info = SUN_MODES[sunMode];
+  if (typeof showToast === 'function' && info) showToast('Sun · ' + (info.label || sunMode));
+}
+
 function initSunPanel() {
   const bar = document.getElementById('sunModes');
   if (bar) {
@@ -3745,6 +3796,17 @@ function initSunPanel() {
       const b = e.target.closest('button[data-sun]');
       if (!b) return;
       applySunMode(b.getAttribute('data-sun'));
+    });
+  }
+  // Landscape compact: tap square image to cycle SDO layers
+  const wrap = document.getElementById('sunImgWrap');
+  if (wrap && !wrap._sunCycleBound) {
+    wrap._sunCycleBound = true;
+    wrap.style.cursor = 'pointer';
+    wrap.title = 'Tap to cycle SDO layers';
+    wrap.addEventListener('click', (e) => {
+      e.preventDefault();
+      cycleSunMode();
     });
   }
   applySunMode(sunMode);
