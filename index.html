@@ -3549,7 +3549,11 @@ function resizeMapCanvas() {
   if (typeof setMapProjection === 'function') setMapProjection();
   else if (projection) {
     const w = mapCanvas.width, h = mapCanvas.height;
-    projection.scale((Math.min(w, h) * 0.42 * (flatMap ? flatMapZoom() : Math.max(0.45, Math.min(5, mapZoom || 1))))).translate([w / 2, h / 2]);
+    const modeFb = (typeof mapViewMode !== 'undefined') ? mapViewMode : (flatMap ? 'flat' : '3d');
+    const zFb = modeFb === 'flat'
+      ? (typeof flatMapZoom === 'function' ? flatMapZoom() : 1.35) * Math.max(0.6, Math.min(4, mapZoom || 1))
+      : 1;
+    projection.scale((Math.min(w, h) * 0.42 * zFb)).translate([w / 2, h / 2]);
     if (pathGen) pathGen = d3.geoPath(projection, mapCtx);
   }
 }
@@ -4460,14 +4464,24 @@ function drawMap() {
       mapCtx.shadowBlur = 0;
       mapCtx.textAlign = 'start';
     }
+    // Precision QTH marker — small core + thin ring (all map modes, lite & perf)
+    const dprM = (typeof canvasPixelRatio === 'function') ? canvasPixelRatio() : (window.devicePixelRatio || 1);
+    const coreR = 2.2 * dprM;
+    const ringR = 6.5 * dprM;
     mapCtx.beginPath();
-    mapCtx.arc(home[0], home[1], 5 * devicePixelRatio, 0, Math.PI * 2);
+    mapCtx.arc(home[0], home[1], coreR, 0, Math.PI * 2);
     mapCtx.fillStyle = onAir ? '#3dff9e' : '#ffb627';
     mapCtx.fill();
     mapCtx.beginPath();
-    mapCtx.arc(home[0], home[1], 12 * devicePixelRatio, 0, Math.PI * 2);
-    mapCtx.strokeStyle = onAir ? 'rgba(61,255,158,0.55)' : 'rgba(255,182,39,0.5)';
-    mapCtx.lineWidth = 1.5 * devicePixelRatio;
+    mapCtx.arc(home[0], home[1], ringR, 0, Math.PI * 2);
+    mapCtx.strokeStyle = onAir ? 'rgba(61,255,158,0.7)' : 'rgba(255,182,39,0.75)';
+    mapCtx.lineWidth = 0.9 * dprM;
+    mapCtx.stroke();
+    // faint outer precision halo
+    mapCtx.beginPath();
+    mapCtx.arc(home[0], home[1], ringR + 2.5 * dprM, 0, Math.PI * 2);
+    mapCtx.strokeStyle = onAir ? 'rgba(61,255,158,0.22)' : 'rgba(255,182,39,0.22)';
+    mapCtx.lineWidth = 0.6 * dprM;
     mapCtx.stroke();
   }
 
