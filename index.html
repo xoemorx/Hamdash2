@@ -952,7 +952,7 @@ body.globeOnly #mapFrame {
 #saveBtn:active { transform: scale(0.98); }
 
 /* Setup + fullscreen + performance */
-/* Unified control strip — top right */
+/* Unified control strip — top right, retractable */
 #ctrlBar {
   position: fixed;
   top: 12px;
@@ -964,10 +964,50 @@ body.globeOnly #mapFrame {
   gap: 6px;
   padding: 4px;
   border-radius: 10px;
-  background: rgba(8, 14, 22, 0.55);
-  border: 1px solid rgba(100, 160, 200, 0.22);
+  background: rgba(8, 14, 22, 0.72);
+  border: 1px solid rgba(100, 160, 200, 0.28);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+  transition: padding 0.2s ease, background 0.2s ease;
+  max-width: calc(100vw - 24px);
+}
+#ctrlBar .ctrlTools {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  max-width: 420px;
+  opacity: 1;
+  transition: max-width 0.25s ease, opacity 0.2s ease, margin 0.2s ease;
+}
+#ctrlBar.collapsed .ctrlTools {
+  max-width: 0;
+  opacity: 0;
+  margin: 0;
+  pointer-events: none;
+  gap: 0;
+}
+#ctrlBar #ctrlToggle {
+  flex-shrink: 0;
+  min-width: 34px;
+  width: 34px;
+  padding: 0;
+  color: var(--cyan);
+  border-color: rgba(62, 230, 255, 0.45);
+  background: rgba(8, 18, 28, 0.75);
+  font-size: 14px;
+  letter-spacing: 0;
+}
+#ctrlBar #ctrlToggle:hover {
+  color: #0d1a12;
+  background: rgba(62, 230, 255, 0.85);
+  border-color: rgba(62, 230, 255, 0.95);
+}
+#ctrlBar.collapsed {
+  padding: 3px;
+  background: rgba(8, 14, 22, 0.45);
+  border-color: rgba(100, 160, 200, 0.18);
 }
 #ctrlBar button {
   position: static;
@@ -989,6 +1029,7 @@ body.globeOnly #mapFrame {
   letter-spacing: 0.03em;
   backdrop-filter: none;
   transition: color 0.15s, border-color 0.15s, background 0.15s;
+  white-space: nowrap;
 }
 #ctrlBar button:hover { color: var(--cyan); border-color: var(--cyan); }
 #ctrlBar #setupBtn, #ctrlBar #fsBtn, #ctrlBar #refreshBtn { font-size: 15px; min-width: 34px; padding: 0 8px; }
@@ -1281,12 +1322,15 @@ body.perfMode #dxTicker {
     <div class="spacer"></div>
   </div>
 
-    <div id="ctrlBar">
-    <button id="mapModeBtn" title="Cycle map: FLAT → 3D → AZI" aria-label="Map mode" aria-pressed="false">FLAT</button>
-    <button id="perfBtn" title="Performance mode OFF — tap for smoother PS4 / slow browsers" aria-label="Performance mode" aria-pressed="false">PERF</button>
-    <button id="refreshBtn" title="Refresh data" aria-label="Refresh">↻</button>
-    <button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button>
-    <button id="setupBtn" title="Setup (S)">⚙</button>
+    <div id="ctrlBar" class="collapsed" title="Controls">
+    <div class="ctrlTools" id="ctrlTools">
+      <button id="mapModeBtn" title="Cycle map: FLAT → 3D → AZI" aria-label="Map mode" aria-pressed="false">FLAT</button>
+      <button id="perfBtn" title="Performance mode OFF — tap for smoother PS4 / slow browsers" aria-label="Performance mode" aria-pressed="false">PERF</button>
+      <button id="refreshBtn" title="Refresh data" aria-label="Refresh">↻</button>
+      <button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button>
+      <button id="setupBtn" title="Setup (S)">⚙</button>
+    </div>
+    <button type="button" id="ctrlToggle" title="Show controls" aria-label="Toggle controls" aria-expanded="false">☰</button>
   </div>
 
   <div id="leftCol">
@@ -2181,6 +2225,37 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
     if (btn) { btn.disabled = false; btn.textContent = prevLabel || 'SAVE & START'; }
   }
 });
+
+
+/* ─── Retractable control bar ─── */
+(function initCtrlBar() {
+  const bar = document.getElementById('ctrlBar');
+  const btn = document.getElementById('ctrlToggle');
+  if (!bar || !btn) return;
+  let open = false;
+  try { open = localStorage.getItem('hmc_ctrlOpen') === '1'; } catch (e) {}
+  function apply() {
+    bar.classList.toggle('collapsed', !open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.title = open ? 'Hide controls' : 'Show controls';
+    btn.textContent = open ? '›' : '☰';
+  }
+  apply();
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    open = !open;
+    try { localStorage.setItem('hmc_ctrlOpen', open ? '1' : '0'); } catch (err) {}
+    apply();
+  });
+  // Tap outside collapses on touch devices when expanded
+  document.addEventListener('click', (e) => {
+    if (!open) return;
+    if (bar.contains(e.target)) return;
+    open = false;
+    try { localStorage.setItem('hmc_ctrlOpen', '0'); } catch (err) {}
+    apply();
+  });
+})();
 
 document.getElementById('setupBtn').addEventListener('click', openSetup);
 document.getElementById('perfBtn').addEventListener('click', togglePerfMode);
