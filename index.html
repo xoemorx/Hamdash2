@@ -1318,7 +1318,7 @@ body.perfMode #dxTicker {
       </div>
     </div>
     <div class="field">
-      <label>City, Country <span>used if grid / lat-lon left blank</span></label>
+      <label>City, Country <span>primary · clears grid &amp; lat/lon when emptied</span></label>
       <input id="inTown" type="text" placeholder="Winnipeg, Canada" autocomplete="off">
     </div>
     <div class="field">
@@ -1950,6 +1950,21 @@ document.getElementById('inGrid').addEventListener('input', (e) => {
   }
 });
 
+
+document.getElementById('inTown').addEventListener('input', (e) => {
+  const v = (e.target.value || '').trim();
+  if (v === '') {
+    // City deleted → clear grid & coordinates so nothing stale mixes in
+    const g = document.getElementById('inGrid');
+    const la = document.getElementById('inLat');
+    const lo = document.getElementById('inLon');
+    if (g) g.value = '';
+    if (la) la.value = '';
+    if (lo) lo.value = '';
+  }
+});
+
+
 document.getElementById('saveBtn').addEventListener('click', async () => {
   const btn = document.getElementById('saveBtn');
   const prevLabel = btn ? btn.textContent : '';
@@ -1963,29 +1978,19 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
     let cityIn = (document.getElementById('inTown').value || '').trim();
     let tzIn = document.getElementById('inTz').value || '';
 
-    const gridOk = gridRaw.length >= 4 && typeof gridToLatLon === 'function' && gridToLatLon(gridRaw);
+    const gridOk = gridRaw.length >= 4 && typeof gridToLatLon === 'function' && !!gridToLatLon(gridRaw);
     const coordsOk = Number.isFinite(latIn) && Number.isFinite(lonIn) &&
       Math.abs(latIn) <= 90 && Math.abs(lonIn) <= 180;
+    const cityOk = !!(cityIn && cityIn !== '—');
 
-    // Priority: explicit coords → grid → City, Country geocode → defaults
-    if (coordsOk) {
-      station.lat = latIn;
-      station.lon = lonIn;
-      station.grid = gridOk ? gridRaw : (typeof latLonToGrid === 'function' ? latLonToGrid(latIn, lonIn, 6) : gridRaw);
-    } else if (gridOk) {
-      const ll = gridToLatLon(gridRaw);
-      station.lat = ll.lat;
-      station.lon = ll.lon;
-      station.grid = gridRaw;
-      // Reflect derived coords in the form fields for next open
-      document.getElementById('inLat').value = ll.lat.toFixed(4);
-      document.getElementById('inLon').value = ll.lon.toFixed(4);
-    } else if (cityIn && cityIn !== '—') {
+    // Priority: 1) City, Country  2) Lat/Lon  3) Grid square
+    let resolved = false;
+    if (cityOk) {
       try {
         if (btn) btn.textContent = 'LOOKING UP CITY…';
         const hit = await geocodeCity(cityIn);
         if (!hit) {
-          showToast('City not found · enter a grid or lat/lon');
+          showToast('City not found · try another name or use lat/lon');
           return;
         }
         station.lat = hit.lat;
@@ -1993,13 +1998,12 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
         station.grid = (typeof latLonToGrid === 'function') ? latLonToGrid(hit.lat, hit.lon, 6) : '';
         cityIn = hit.name || cityIn;
         if (hit.tz) tzIn = hit.tz;
-        document.getElementById('inGrid').value = station.grid;
+        document.getElementById('inGrid').value = station.grid || '';
         document.getElementById('inLat').value = hit.lat.toFixed(4);
         document.getElementById('inLon').value = hit.lon.toFixed(4);
         document.getElementById('inTown').value = cityIn;
         if (hit.tz) {
           const tzEl = document.getElementById('inTz');
-          // Ensure option exists
           if (tzEl && ![...tzEl.options].some(o => o.value === hit.tz)) {
             const o = document.createElement('option');
             o.value = hit.tz; o.textContent = hit.tz;
@@ -2007,25 +2011,47 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
           }
           if (tzEl) tzEl.value = hit.tz;
         }
+        resolved = true;
       } catch (e) {
         showToast('City lookup failed · check connection');
         if (typeof console !== 'undefined') console.warn('[HMC] geocode', e);
         return;
       }
+    } else if (coordsOk) {
+      station.lat = latIn;
+      station.lon = lonIn;
+      station.grid = gridOk ? gridRaw : (typeof latLonToGrid === 'function' ? latLonToGrid(latIn, lonIn, 6) : gridRaw);
+      document.getElementById('inGrid').value = station.grid || '';
+      resolved = true;
+    } else if (gridOk) {
+      const ll = gridToLatLon(gridRaw);
+      station.lat = ll.lat;
+      station.lon = ll.lon;
+      station.grid = gridRaw;
+      document.getElementById('inLat').value = ll.lat.toFixed(4);
+      document.getElementById('inLon').value = ll.lon.toFixed(4);
+      resolved = true;
     } else {
-      // Nothing usable — keep previous station coords or defaults
-      if (!Number.isFinite(Number(station.lat)) || !Number.isFinite(Number(station.lon))) {
-        station.lat = DEFAULTS.lat;
-        station.lon = DEFAULTS.lon;
-        station.grid = DEFAULTS.grid;
-      }
-      showToast('Enter a grid, lat/lon, or City, Country');
-      // still allow saving callsign-only changes with existing coords
+      // City cleared and no coords/grid → wipe location fields (no stale mix)
+      station.lat = DEFAULTS.lat;
+      station.lon = DEFAULTS.lon;
+      station.grid = DEFAULTS.grid;
+      station.town = '—';
+      document.getElementById('inGrid').value = '';
+      document.getElementById('inLat').value = '';
+      document.getElementById('inLon').value = '';
+      showToast('No location · enter City, Country or lat/lon or grid');
+      // Allow saving callsign-only; map falls back to defaults
+      resolved = true;
     }
 
-    station.town = cityIn || station.town || '—';
+    station.town = cityOk ? (cityIn || '—') : (cityIn || '—');
+    if (!cityOk) {
+      // Keep town blank/dash when city was intentionally cleared
+      station.town = cityIn || '—';
+    }
     station.tz = tzIn || station.tz || 'UTC';
-    if (!station.grid) {
+    if (!station.grid && Number.isFinite(station.lat) && Number.isFinite(station.lon)) {
       station.grid = (typeof latLonToGrid === 'function')
         ? latLonToGrid(station.lat, station.lon, 6)
         : (DEFAULTS.grid || '');
