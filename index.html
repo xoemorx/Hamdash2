@@ -1458,6 +1458,8 @@ body.perfMode #dxTicker {
 
 
 #radarPanel, #radarCanvas { display: none !important; }
+/* toast force-hide */
+.toast, #toast { display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
 </style>
 </head>
 <body>
@@ -5040,12 +5042,10 @@ function haversine(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-/* ─── Toast ─── */
+/* ─── Toast (disabled — was covering landscape UI) ─── */
 function showToast(msg) {
-  const t = document.getElementById('toast');
-  t.textContent = msg;
-  t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2800);
+  // Intentionally silent: bottom white toasts cluttered phone landscape
+  return;
 }
 
 /* ─── Main loop (FPS-capped in performance mode) ─── */
