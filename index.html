@@ -3785,8 +3785,7 @@ function cycleSunMode() {
   const keys = Object.keys(SUN_MODES);
   const i = Math.max(0, keys.indexOf(sunMode));
   applySunMode(keys[(i + 1) % keys.length]);
-  const info = SUN_MODES[sunMode];
-  if (typeof showToast === 'function' && info) showToast('Sun · ' + (info.label || sunMode));
+  // No toast — keeps landscape layout clean
 }
 
 function initSunPanel() {
