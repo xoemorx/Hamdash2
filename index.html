@@ -1304,7 +1304,7 @@ body.perfMode #dxTicker {
       <input id="inCall" type="text" maxlength="12" placeholder="N0CALL" autocomplete="off" spellcheck="false">
     </div>
     <div class="field">
-      <label>Grid square <span>4 or 6 characters · fills lat/lon</span></label>
+      <label>Grid square <span>optional · 4 or 6 chars · fills lat/lon</span></label>
       <input id="inGrid" type="text" maxlength="6" placeholder="EM28" autocomplete="off" spellcheck="false">
     </div>
     <div class="fieldRow">
@@ -1318,8 +1318,8 @@ body.perfMode #dxTicker {
       </div>
     </div>
     <div class="field">
-      <label>Town <span>shown under call</span></label>
-      <input id="inTown" type="text" placeholder="Lebanon KS" autocomplete="off">
+      <label>City, Country <span>used if grid / lat-lon left blank</span></label>
+      <input id="inTown" type="text" placeholder="Winnipeg, Canada" autocomplete="off">
     </div>
     <div class="field">
       <label>Time zone</label>
@@ -1867,6 +1867,29 @@ function latLonToGrid(lat, lon, precision = 6) {
 }
 
 /* ─── Persistence ─── */
+
+/** Geocode "City, Country" via Open-Meteo (same source as weather city picker). */
+async function geocodeCity(query) {
+  const q = (query || '').trim();
+  if (q.length < 2) return null;
+  const url = 'https://geocoding-api.open-meteo.com/v1/search?name=' +
+    encodeURIComponent(q) + '&count=1&language=en&format=json';
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error('geocode HTTP ' + r.status);
+  const d = await r.json();
+  if (!d.results || !d.results.length) return null;
+  const hit = d.results[0];
+  const name = [hit.name, hit.admin1, hit.country].filter(Boolean).join(', ');
+  return {
+    name,
+    lat: hit.latitude,
+    lon: hit.longitude,
+    tz: hit.timezone || null,
+    country: hit.country || '',
+    admin1: hit.admin1 || ''
+  };
+}
+
 function loadStation() {
   try {
     const raw = localStorage.getItem('hmc_station');
@@ -1927,33 +1950,102 @@ document.getElementById('inGrid').addEventListener('input', (e) => {
   }
 });
 
-document.getElementById('saveBtn').addEventListener('click', () => {
-  station.call = (document.getElementById('inCall').value || 'N0CALL').toUpperCase().trim();
-  station.grid = (document.getElementById('inGrid').value || 'EM28').toUpperCase().trim();
-  let latIn = parseFloat(document.getElementById('inLat').value);
-  let lonIn = parseFloat(document.getElementById('inLon').value);
-  // If lat/lon blank but grid is valid, derive from grid
-  if (!Number.isFinite(latIn) || !Number.isFinite(lonIn)) {
-    const ll = (typeof gridToLatLon === 'function') ? gridToLatLon(station.grid) : null;
-    if (ll) { latIn = ll.lat; lonIn = ll.lon; }
+document.getElementById('saveBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('saveBtn');
+  const prevLabel = btn ? btn.textContent : '';
+  try {
+    if (btn) { btn.disabled = true; btn.textContent = 'SAVING…'; }
+
+    station.call = (document.getElementById('inCall').value || 'N0CALL').toUpperCase().trim();
+    const gridRaw = (document.getElementById('inGrid').value || '').toUpperCase().trim();
+    let latIn = parseFloat(document.getElementById('inLat').value);
+    let lonIn = parseFloat(document.getElementById('inLon').value);
+    let cityIn = (document.getElementById('inTown').value || '').trim();
+    let tzIn = document.getElementById('inTz').value || '';
+
+    const gridOk = gridRaw.length >= 4 && typeof gridToLatLon === 'function' && gridToLatLon(gridRaw);
+    const coordsOk = Number.isFinite(latIn) && Number.isFinite(lonIn) &&
+      Math.abs(latIn) <= 90 && Math.abs(lonIn) <= 180;
+
+    // Priority: explicit coords → grid → City, Country geocode → defaults
+    if (coordsOk) {
+      station.lat = latIn;
+      station.lon = lonIn;
+      station.grid = gridOk ? gridRaw : (typeof latLonToGrid === 'function' ? latLonToGrid(latIn, lonIn, 6) : gridRaw);
+    } else if (gridOk) {
+      const ll = gridToLatLon(gridRaw);
+      station.lat = ll.lat;
+      station.lon = ll.lon;
+      station.grid = gridRaw;
+      // Reflect derived coords in the form fields for next open
+      document.getElementById('inLat').value = ll.lat.toFixed(4);
+      document.getElementById('inLon').value = ll.lon.toFixed(4);
+    } else if (cityIn && cityIn !== '—') {
+      try {
+        if (btn) btn.textContent = 'LOOKING UP CITY…';
+        const hit = await geocodeCity(cityIn);
+        if (!hit) {
+          showToast('City not found · enter a grid or lat/lon');
+          return;
+        }
+        station.lat = hit.lat;
+        station.lon = hit.lon;
+        station.grid = (typeof latLonToGrid === 'function') ? latLonToGrid(hit.lat, hit.lon, 6) : '';
+        cityIn = hit.name || cityIn;
+        if (hit.tz) tzIn = hit.tz;
+        document.getElementById('inGrid').value = station.grid;
+        document.getElementById('inLat').value = hit.lat.toFixed(4);
+        document.getElementById('inLon').value = hit.lon.toFixed(4);
+        document.getElementById('inTown').value = cityIn;
+        if (hit.tz) {
+          const tzEl = document.getElementById('inTz');
+          // Ensure option exists
+          if (tzEl && ![...tzEl.options].some(o => o.value === hit.tz)) {
+            const o = document.createElement('option');
+            o.value = hit.tz; o.textContent = hit.tz;
+            tzEl.appendChild(o);
+          }
+          if (tzEl) tzEl.value = hit.tz;
+        }
+      } catch (e) {
+        showToast('City lookup failed · check connection');
+        if (typeof console !== 'undefined') console.warn('[HMC] geocode', e);
+        return;
+      }
+    } else {
+      // Nothing usable — keep previous station coords or defaults
+      if (!Number.isFinite(Number(station.lat)) || !Number.isFinite(Number(station.lon))) {
+        station.lat = DEFAULTS.lat;
+        station.lon = DEFAULTS.lon;
+        station.grid = DEFAULTS.grid;
+      }
+      showToast('Enter a grid, lat/lon, or City, Country');
+      // still allow saving callsign-only changes with existing coords
+    }
+
+    station.town = cityIn || station.town || '—';
+    station.tz = tzIn || station.tz || 'UTC';
+    if (!station.grid) {
+      station.grid = (typeof latLonToGrid === 'function')
+        ? latLonToGrid(station.lat, station.lon, 6)
+        : (DEFAULTS.grid || '');
+    }
+
+    saveStation();
+    closeSetup();
+    showToast('Station saved · ' + station.call + ' · ' + station.grid);
+    if (typeof recenterMapOnStation === 'function') recenterMapOnStation();
+    else {
+      if (typeof setMapProjection === 'function') setMapProjection();
+      if (typeof drawMap === 'function') drawMap();
+    }
+    try { if (typeof fetchWeather === 'function') fetchWeather(); } catch (e) {}
+    try { if (typeof fetchBandConditions === 'function') fetchBandConditions(); } catch (e) {}
+    try { if (typeof updateSatPanel === 'function') updateSatPanel(); } catch (e) {}
+    try { if (typeof fetchPsk === 'function') fetchPsk(); } catch (e) {}
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevLabel || 'SAVE & START'; }
   }
-  station.lat = Number.isFinite(latIn) ? latIn : DEFAULTS.lat;
-  station.lon = Number.isFinite(lonIn) ? lonIn : DEFAULTS.lon;
-  station.town = document.getElementById('inTown').value.trim() || '—';
-  station.tz = document.getElementById('inTz').value || 'UTC';
-  saveStation();
-  closeSetup();
-  showToast('Station saved · ' + station.call + ' · ' + station.grid);
-  // Force map/globe/azi to the new QTH (clears old pan/spin)
-  if (typeof recenterMapOnStation === 'function') recenterMapOnStation();
-  else {
-    if (typeof setMapProjection === 'function') setMapProjection();
-    if (typeof drawMap === 'function') drawMap();
-  }
-  try { if (typeof fetchWeather === 'function') fetchWeather(); } catch (e) {}
-  try { if (typeof fetchBandConditions === 'function') fetchBandConditions(); } catch (e) {}
-  try { if (typeof updateSatPanel === 'function') updateSatPanel(); } catch (e) {}
-  try { if (typeof fetchPsk === 'function') fetchPsk(); } catch (e) {}
 });
 
 document.getElementById('setupBtn').addEventListener('click', openSetup);
