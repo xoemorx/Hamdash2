@@ -1870,7 +1870,16 @@ function latLonToGrid(lat, lon, precision = 6) {
 function loadStation() {
   try {
     const raw = localStorage.getItem('hmc_station');
-    if (raw) return { ...DEFAULTS, ...JSON.parse(raw) };
+    if (raw) {
+      const s = { ...DEFAULTS, ...JSON.parse(raw) };
+      s.lat = Number(s.lat); s.lon = Number(s.lon);
+      if (!Number.isFinite(s.lat) || !Number.isFinite(s.lon)) {
+        const ll = (typeof gridToLatLon === 'function') ? gridToLatLon(s.grid) : null;
+        if (ll) { s.lat = ll.lat; s.lon = ll.lon; }
+        else { s.lat = DEFAULTS.lat; s.lon = DEFAULTS.lon; }
+      }
+      return s;
+    }
   } catch (e) {}
   return { ...DEFAULTS };
 }
@@ -1921,18 +1930,30 @@ document.getElementById('inGrid').addEventListener('input', (e) => {
 document.getElementById('saveBtn').addEventListener('click', () => {
   station.call = (document.getElementById('inCall').value || 'N0CALL').toUpperCase().trim();
   station.grid = (document.getElementById('inGrid').value || 'EM28').toUpperCase().trim();
-  station.lat = parseFloat(document.getElementById('inLat').value) || DEFAULTS.lat;
-  station.lon = parseFloat(document.getElementById('inLon').value) || DEFAULTS.lon;
+  let latIn = parseFloat(document.getElementById('inLat').value);
+  let lonIn = parseFloat(document.getElementById('inLon').value);
+  // If lat/lon blank but grid is valid, derive from grid
+  if (!Number.isFinite(latIn) || !Number.isFinite(lonIn)) {
+    const ll = (typeof gridToLatLon === 'function') ? gridToLatLon(station.grid) : null;
+    if (ll) { latIn = ll.lat; lonIn = ll.lon; }
+  }
+  station.lat = Number.isFinite(latIn) ? latIn : DEFAULTS.lat;
+  station.lon = Number.isFinite(lonIn) ? lonIn : DEFAULTS.lon;
   station.town = document.getElementById('inTown').value.trim() || '—';
   station.tz = document.getElementById('inTz').value || 'UTC';
   saveStation();
   closeSetup();
-  showToast('Station saved · ' + station.call);
-  if (typeof setMapProjection === 'function') setMapProjection();
-  if (typeof drawMap === 'function') drawMap();
-  fetchWeather();
-  fetchBandConditions();
-  updateSatPanel();
+  showToast('Station saved · ' + station.call + ' · ' + station.grid);
+  // Force map/globe/azi to the new QTH (clears old pan/spin)
+  if (typeof recenterMapOnStation === 'function') recenterMapOnStation();
+  else {
+    if (typeof setMapProjection === 'function') setMapProjection();
+    if (typeof drawMap === 'function') drawMap();
+  }
+  try { if (typeof fetchWeather === 'function') fetchWeather(); } catch (e) {}
+  try { if (typeof fetchBandConditions === 'function') fetchBandConditions(); } catch (e) {}
+  try { if (typeof updateSatPanel === 'function') updateSatPanel(); } catch (e) {}
+  try { if (typeof fetchPsk === 'function') fetchPsk(); } catch (e) {}
 });
 
 document.getElementById('setupBtn').addEventListener('click', openSetup);
@@ -1972,6 +1993,14 @@ document.addEventListener('keydown', (e) => {
 
 /* ─── Apply station to UI ─── */
 function applyStation() {
+  // Coerce lat/lon to numbers (localStorage / form can leave strings)
+  station.lat = Number(station.lat);
+  station.lon = Number(station.lon);
+  if (!Number.isFinite(station.lat) || !Number.isFinite(station.lon)) {
+    const ll = (typeof gridToLatLon === 'function') ? gridToLatLon(station.grid) : null;
+    if (ll) { station.lat = ll.lat; station.lon = ll.lon; }
+    else { station.lat = DEFAULTS.lat; station.lon = DEFAULTS.lon; }
+  }
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   set('displayCall', station.call);
   set('displayTown', station.town);
@@ -3063,7 +3092,8 @@ function setMapProjection() {
       .scale(Math.min(w, h) * 0.42)
       .translate([w / 2, h / 2])
       .clipAngle(90)
-      .rotate([-lon - (mapRotation || 0), -lat * 0.3 - 10, 0])
+      // Center on station: rotate so [lon,lat] is at the front of the globe
+      .rotate([-lon - (mapRotation || 0), -lat, 0])
       .precision(0.5);
   }
   pathGen = d3.geoPath(projection, mapCtx);
@@ -3071,6 +3101,29 @@ function setMapProjection() {
   if (modeEl) modeEl.textContent = mode === 'flat' ? 'FLAT' : mode === 'azi' ? 'AZI' : '3D';
   const qth = document.getElementById('mapFrameQth');
   if (qth) qth.textContent = ((station && station.call) || '') + ' · ' + ((station && station.grid) || '');
+}
+
+
+/** Snap map/globe/azi view to the current station QTH and clear pan/spin offsets. */
+function recenterMapOnStation() {
+  mapPanLon = 0;
+  mapPanLat = 0;
+  mapTilt = 0;
+  mapRotation = 0;
+  mapUserInteract = false;
+  // Keep flat zoom preference; reset only if invalid
+  if (typeof mapViewMode !== 'undefined' && mapViewMode === 'flat') {
+    if (!(mapZoom > 0.5)) mapZoom = (typeof flatMapZoom === 'function' ? flatMapZoom() : 1.5);
+  } else {
+    mapZoom = 1;
+  }
+  try {
+    if (typeof setMapProjection === 'function') setMapProjection();
+    if (typeof drawMap === 'function') drawMap();
+    if (typeof drawRadar === 'function') drawRadar();
+  } catch (e) {
+    if (typeof console !== 'undefined') console.warn('[HMC] recenterMapOnStation', e);
+  }
 }
 
 function setMapZoom(z) {
@@ -3695,7 +3748,7 @@ function drawMap() {
   if (mode === 'flat') {
     const lat = Math.max(-72, Math.min(72, lat0 + (mapPanLat || 0)));
     const lon = lon0 + (mapPanLon || 0);
-    // Mercator: longitude via rotate, latitude via center
+    // Mercator: longitude via rotate, latitude via center — always from current station
     if (typeof projection.center === 'function') projection.center([0, lat]);
     projection.rotate([-lon, 0]);
   } else if (mode === 'azi') {
@@ -3703,10 +3756,13 @@ function drawMap() {
     const lon = lon0 + (mapPanLon || 0);
     projection.rotate([-lon, -lat]);
   } else {
+    // 3D globe: keep station under the crosshair; spin in longitude only
     if (!paused && !mapUserInteract) {
       mapRotation = (mapRotation + (perfMode ? 0.03 : 0.045)) % 360;
     }
-    projection.rotate([-lon0 - (mapUserInteract ? (mapPanLon || 0) : mapRotation), -lat0 * 0.3 - 10 + (mapTilt || 0), 0]);
+    const lon = lon0 + (mapUserInteract ? (mapPanLon || 0) : (mapRotation || 0));
+    const lat = Math.max(-85, Math.min(85, lat0 + (mapUserInteract ? (mapTilt || 0) : 0)));
+    projection.rotate([-lon, -lat, 0]);
   }
   if (isGlobe) {
     try { drawSolarSystemSky(w, h, dpr); } catch (e) {}
