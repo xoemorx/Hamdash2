@@ -1088,11 +1088,24 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
   }
 }
 
-/* Portrait only: stack (phones held upright) */
-@media (orientation: portrait) and (max-width: 900px) {
+/* Portrait (phones + tablets upright) — scrollable stack; landscape left unchanged */
+@media (orientation: portrait) {
+  html, body {
+    overflow-x: hidden;
+    overflow-y: auto;
+    height: auto;
+    min-height: 100%;
+    min-height: 100dvh;
+  }
   #stage {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: auto;
+    min-height: 100%;
+    min-height: 100dvh;
     grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(200px, 32vh) auto auto auto 32px;
+    grid-template-rows: auto auto auto auto auto auto;
     grid-template-areas:
       "top"
       "map"
@@ -1100,20 +1113,121 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
       "right"
       "bot"
       "tick";
-    overflow-y: auto;
+    gap: 8px;
+    padding: 8px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    overflow-x: hidden;
+    overflow-y: visible;
     -webkit-overflow-scrolling: touch;
   }
-  #mapFrame { min-height: 220px; }
-  #bottomRow { flex-wrap: wrap; }
-  #bottomRow .card { flex: 1 1 140px; max-height: none; }
-  #topBar { padding-right: 12px; flex-wrap: wrap; }
+  #topBar {
+    min-height: 0;
+    max-height: none;
+    height: auto;
+    padding: 8px 10px;
+    padding-right: 10px;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: flex-start;
+  }
+  #topBar .callsignBlock { flex: 1 1 140px; min-width: 0; }
+  #topBar .clockBlock { flex: 0 1 auto; }
+  #topBar .spaceStrip {
+    flex: 1 1 100%;
+    max-width: none;
+    order: 5;
+    margin-top: 2px;
+  }
+  .callsign { font-size: 22px; }
+  .clockTime { font-size: 20px; }
+  .subCall { font-size: 10px; }
+  .clockLabel { font-size: 9px; }
+  .clockSync { font-size: 8px; }
+
+  #mapFrame {
+    min-height: 220px;
+    height: 34vh;
+    max-height: 360px;
+    width: 100%;
+  }
+
+  /* Unlock side columns so weather/PSK fully show */
+  #leftCol,
+  #rightCol {
+    max-height: none;
+    overflow: visible;
+    min-height: 0;
+  }
+  #wxPanel {
+    max-height: none;
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+  #sunPanel {
+    max-height: 200px;
+    min-height: 120px;
+    flex: 0 0 auto;
+  }
+  #sunImgWrap { min-height: 80px; max-height: 120px; }
+  #rightCol #activityPanel,
+  #activityPanel {
+    max-height: none;
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+  .wxNow, #wxPanelTemp { font-size: 36px; }
+  .wxMeta { font-size: 12px; }
+  .wxWear { font-size: 12px; }
+
+  #bottomRow {
+    flex-wrap: wrap;
+    overflow: visible;
+    max-height: none;
+    height: auto;
+  }
+  #bottomRow .card {
+    flex: 1 1 160px;
+    max-height: none;
+    min-width: 140px;
+  }
+  #dxTicker {
+    position: relative;
+    height: 32px;
+    min-height: 32px;
+  }
+
+  /* Controls: compact row under top edge, no overlap with callsign */
   #ctrlBar {
     position: fixed;
-    top: 6px; right: 6px;
+    top: max(6px, env(safe-area-inset-top, 0px));
+    right: max(6px, env(safe-area-inset-right, 0px));
     z-index: 60;
-    max-width: 50vw;
+    max-width: min(56vw, 280px);
     flex-wrap: wrap;
+    gap: 4px;
+    justify-content: flex-end;
   }
+  #ctrlBar button {
+    height: 30px;
+    min-width: 30px;
+    font-size: 10px;
+    padding: 0 8px;
+  }
+}
+
+/* Narrow phones in portrait — tighter map, smaller type */
+@media (orientation: portrait) and (max-width: 480px) {
+  #stage { gap: 6px; padding: 6px; }
+  #mapFrame {
+    min-height: 180px;
+    height: 28vh;
+    max-height: 260px;
+  }
+  .callsign { font-size: 18px; }
+  .clockTime { font-size: 16px; }
+  .wxNow, #wxPanelTemp { font-size: 32px; }
+  #sunPanel { max-height: 160px; min-height: 100px; }
+  #topBar .spaceStrip { font-size: 10px; }
 }
 
 /* Console / weak GPU */
