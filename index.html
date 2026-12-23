@@ -2374,26 +2374,80 @@ function latLonToGrid(lat, lon, precision = 6) {
 /* ─── Persistence ─── */
 
 
-/** Reverse-geocode lat/lon → "City, Country" via Open-Meteo. */
+/** Reverse-geocode lat/lon → "City, Country" (BigDataCloud, then Nominatim). */
 async function reverseGeocode(lat, lon) {
-  const url = 'https://geocoding-api.open-meteo.com/v1/reverse?latitude=' +
-    encodeURIComponent(lat) + '&longitude=' + encodeURIComponent(lon) +
-    '&language=en&format=json';
-  const r = await fetch(url, { cache: 'no-store' });
-  if (!r.ok) return null;
-  const d = await r.json();
-  // API may return results array or a single object depending on version
-  const hit = (d.results && d.results[0]) || d;
-  if (!hit || (hit.latitude == null && !hit.name)) return null;
-  const name = [hit.name, hit.admin1, hit.country].filter(Boolean).join(', ');
-  return {
-    name: name || null,
-    tz: hit.timezone || null,
-    country: hit.country || ''
-  };
+  // 1) BigDataCloud — free, no key, CORS-friendly
+  try {
+    const url = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' +
+      encodeURIComponent(lat) + '&longitude=' + encodeURIComponent(lon) +
+      '&localityLanguage=en';
+    const r = await fetch(url, { cache: 'no-store' });
+    if (r.ok) {
+      const d = await r.json();
+      const city = d.city || d.locality || d.principalSubdivision || '';
+      const region = d.principalSubdivision || '';
+      const country = d.countryName || '';
+      const parts = [];
+      if (city) parts.push(city);
+      if (region && region !== city) parts.push(region);
+      if (country) parts.push(country);
+      const name = parts.join(', ');
+      if (name) {
+        return {
+          name,
+          tz: d.localityInfo && d.localityInfo.informative
+            ? null
+            : null,
+          country: country || ''
+        };
+      }
+    }
+  } catch (e) {
+    if (typeof console !== 'undefined') console.warn('[HMC] BDC reverse', e);
+  }
+
+  // 2) OpenStreetMap Nominatim
+  try {
+    const url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' +
+      encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon) +
+      '&zoom=12&addressdetails=1';
+    const r = await fetch(url, {
+      cache: 'no-store',
+      headers: { 'Accept': 'application/json' }
+    });
+    if (r.ok) {
+      const d = await r.json();
+      const a = d.address || {};
+      const city = a.city || a.town || a.village || a.municipality || a.hamlet || a.county || '';
+      const region = a.state || a.region || a.province || '';
+      const country = a.country || '';
+      const parts = [];
+      if (city) parts.push(city);
+      if (region && region !== city) parts.push(region);
+      if (country) parts.push(country);
+      const name = parts.join(', ') || (d.display_name ? String(d.display_name).split(',').slice(0, 3).join(',').trim() : '');
+      if (name) return { name, tz: null, country: country || '' };
+    }
+  } catch (e) {
+    if (typeof console !== 'undefined') console.warn('[HMC] Nominatim reverse', e);
+  }
+  return null;
 }
 
-/** Fill setup fields from device GPS. */
+/** Guess timezone from longitude (coarse fallback when reverse has no TZ). */
+function approxTzFromLon(lon) {
+  const offset = Math.round(Number(lon) / 15);
+  // Map common offsets to IANA names (best-effort)
+  const map = {
+    '-8': 'America/Los_Angeles', '-7': 'America/Denver', '-6': 'America/Chicago',
+    '-5': 'America/New_York', '-4': 'America/Halifax', '-3': 'America/Sao_Paulo',
+    '0': 'UTC', '1': 'Europe/Berlin', '2': 'Europe/Athens', '3': 'Europe/Moscow',
+    '5': 'Asia/Karachi', '8': 'Asia/Shanghai', '9': 'Asia/Tokyo', '10': 'Australia/Sydney'
+  };
+  return map[String(offset)] || 'UTC';
+}
+
+/** Fill setup fields from device GPS — updates city/country, not only lat/lon. */
 async function useDeviceLocation() {
   const btn = document.getElementById('locBtn');
   if (!navigator.geolocation) {
@@ -2407,7 +2461,7 @@ async function useDeviceLocation() {
     navigator.geolocation.getCurrentPosition(resolve, reject, {
       enableHighAccuracy: true,
       timeout: 20000,
-      maximumAge: 60000
+      maximumAge: 0
     });
   }).catch((err) => {
     restore();
@@ -2426,26 +2480,49 @@ async function useDeviceLocation() {
   const gridEl = document.getElementById('inGrid');
   const townEl = document.getElementById('inTown');
   const tzEl = document.getElementById('inTz');
+
+  // Clear previous city first so save cannot fall back to the old QTH
+  if (townEl) townEl.value = '';
+
   if (latEl) latEl.value = lat.toFixed(4);
   if (lonEl) lonEl.value = lon.toFixed(4);
-  if (gridEl && typeof latLonToGrid === 'function') {
-    gridEl.value = latLonToGrid(lat, lon, 6) || '';
-  }
+  const grid = (typeof latLonToGrid === 'function') ? (latLonToGrid(lat, lon, 6) || '') : '';
+  if (gridEl) gridEl.value = grid;
 
+  // Mark GPS origin so SAVE prefers coordinates over any residual city text
+  window._hmcFromGps = true;
+
+  let placeName = null;
   try {
     const rev = await reverseGeocode(lat, lon);
-    if (rev && rev.name && townEl) townEl.value = rev.name;
-    if (rev && rev.tz && tzEl) {
-      if (![...tzEl.options].some(o => o.value === rev.tz)) {
+    if (rev && rev.name) {
+      placeName = rev.name;
+      if (townEl) townEl.value = placeName;
+    }
+    let tz = rev && rev.tz;
+    if (!tz && typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {}
+    }
+    if (!tz) tz = approxTzFromLon(lon);
+    if (tz && tzEl) {
+      if (![...tzEl.options].some(o => o.value === tz)) {
         const o = document.createElement('option');
-        o.value = rev.tz; o.textContent = rev.tz;
+        o.value = tz; o.textContent = tz;
         tzEl.appendChild(o);
       }
-      tzEl.value = rev.tz;
+      tzEl.value = tz;
     }
   } catch (e) {
     if (typeof console !== 'undefined') console.warn('[HMC] reverse geocode', e);
   }
+
+  // Fallback label if reverse geocode failed — still not the previous city
+  if (townEl && !(townEl.value || '').trim()) {
+    townEl.value = grid
+      ? ('GPS · ' + grid)
+      : ('GPS · ' + lat.toFixed(3) + ', ' + lon.toFixed(3));
+  }
+
   restore();
 }
 
@@ -2534,6 +2611,8 @@ document.getElementById('inGrid').addEventListener('input', (e) => {
 
 document.getElementById('inTown').addEventListener('input', (e) => {
   const v = (e.target.value || '').trim();
+  // Manual city edit cancels GPS lock
+  if (v && !/^GPS ·/i.test(v)) window._hmcFromGps = false;
   if (v === '') {
     // City deleted → clear grid & coordinates so nothing stale mixes in
     const g = document.getElementById('inGrid');
@@ -2542,6 +2621,7 @@ document.getElementById('inTown').addEventListener('input', (e) => {
     if (g) g.value = '';
     if (la) la.value = '';
     if (lo) lo.value = '';
+    window._hmcFromGps = false;
   }
 });
 
@@ -2562,11 +2642,22 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
     const gridOk = gridRaw.length >= 4 && typeof gridToLatLon === 'function' && !!gridToLatLon(gridRaw);
     const coordsOk = Number.isFinite(latIn) && Number.isFinite(lonIn) &&
       Math.abs(latIn) <= 90 && Math.abs(lonIn) <= 180;
-    const cityOk = !!(cityIn && cityIn !== '—');
+    const cityOk = !!(cityIn && cityIn !== '—' && !/^GPS ·/i.test(cityIn));
+    const fromGps = !!(window._hmcFromGps);
 
-    // Priority: 1) City, Country  2) Lat/Lon  3) Grid square
+    // Priority: GPS coords → City → Lat/Lon → Grid
+    // (device location must not be overwritten by a leftover city name)
     let resolved = false;
-    if (cityOk) {
+    if (fromGps && coordsOk) {
+      station.lat = latIn;
+      station.lon = lonIn;
+      station.grid = gridOk ? gridRaw : (typeof latLonToGrid === 'function' ? latLonToGrid(latIn, lonIn, 6) : gridRaw);
+      document.getElementById('inGrid').value = station.grid || '';
+      // Keep city label from reverse geocode if present
+      station.town = cityIn || station.town || '—';
+      resolved = true;
+      window._hmcFromGps = false;
+    } else if (cityOk) {
       try {
         if (btn) btn.textContent = 'LOOKING UP CITY…';
         const hit = await geocodeCity(cityIn);
