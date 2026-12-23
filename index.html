@@ -4312,8 +4312,11 @@ let landUltra = null;
 let countriesHi = null;
 let lakesFeat = null;
 let placesFeat = null;
+let admin1Lines = null;   // state / province boundaries
+let admin1Polys = null;   // state / province polygons (for labels)
+let admin2Lines = null;   // county / municipal (when available)
 let _detailLoading = false;
-let _detailLevel = 0; // 0=base, 1=50m, 2=10m+lakes+places
+let _detailLevel = 0; // 0=base, 1=50m+admin1, 2=10m+admin2
 
 /** Major cities for labels when zoomed (lon, lat, name, minZoom). */
 const MAP_CITIES = [
@@ -4341,40 +4344,84 @@ const MAP_CITIES = [
 
 async function ensureMapDetail() {
   const z = mapZoom || 1;
-  if (z < 1.35 || _detailLoading) return;
-  const need50 = z >= 1.35 && _detailLevel < 1;
-  const need10 = z >= 3.2 && _detailLevel < 2;
+  if (z < 1.25 || _detailLoading) return;
+  const need50 = z >= 1.25 && _detailLevel < 1;
+  const need10 = z >= 2.8 && _detailLevel < 2;
   if (!need50 && !need10) return;
   _detailLoading = true;
+
+  async function fetchJson(urls) {
+    for (const url of urls) {
+      try {
+        const r = await fetch(url, { cache: 'force-cache' });
+        if (r.ok) return await r.json();
+      } catch (e) {}
+    }
+    return null;
+  }
+
   try {
     if (need50 || need10) {
       if (!landHi) {
-        const topo = await (await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/land-50m.json')).json();
-        landHi = topojson.feature(topo, topo.objects.land);
+        const topo = await fetchJson([
+          'https://cdn.jsdelivr.net/npm/world-atlas@2/land-50m.json'
+        ]);
+        if (topo) landHi = topojson.feature(topo, topo.objects.land);
       }
       if (!countriesHi) {
-        const ctopo = await (await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json')).json();
-        countriesHi = topojson.feature(ctopo, ctopo.objects.countries);
+        const ctopo = await fetchJson([
+          'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json'
+        ]);
+        if (ctopo) countriesHi = topojson.feature(ctopo, ctopo.objects.countries);
       }
       if (!lakesFeat) {
-        try {
-          const lakes = await (await fetch('https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_50m_lakes.geojson')).json();
-          lakesFeat = lakes;
-        } catch (e1) {
-          try {
-            const lakes2 = await (await fetch('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_lakes.geojson')).json();
-            lakesFeat = lakes2;
-          } catch (e2) { lakesFeat = null; }
-        }
+        lakesFeat = await fetchJson([
+          'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_50m_lakes.geojson',
+          'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_lakes.geojson',
+          'https://cdn.jsdelivr.net/gh/martynafford/natural-earth-geojson@master/geojson/ne_50m_lakes.geojson'
+        ]);
+      }
+      // State / province lines (Admin-1)
+      if (!admin1Lines) {
+        admin1Lines = await fetchJson([
+          'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_50m_admin_1_states_provinces_lines.geojson',
+          'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_1_states_provinces_lines.geojson',
+          'https://cdn.jsdelivr.net/gh/martynafford/natural-earth-geojson@master/geojson/ne_50m_admin_1_states_provinces_lines.geojson',
+          'https://cdn.jsdelivr.net/gh/PrinsFrank/natural-earth-vector-geojson-only@master/geojson/ne_50m_admin_1_states_provinces_lines.geojson'
+        ]);
+      }
+      // State / province polygons for name labels
+      if (!admin1Polys) {
+        admin1Polys = await fetchJson([
+          'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_50m_admin_1_states_provinces.geojson',
+          'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_1_states_provinces.geojson',
+          'https://cdn.jsdelivr.net/gh/martynafford/natural-earth-geojson@master/geojson/ne_50m_admin_1_states_provinces.geojson',
+          'https://cdn.jsdelivr.net/gh/PrinsFrank/natural-earth-vector-geojson-only@master/geojson/ne_50m_admin_1_states_provinces.geojson'
+        ]);
       }
       _detailLevel = Math.max(_detailLevel, 1);
     }
     if (need10) {
       if (!landUltra) {
-        try {
-          const topo = await (await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/land-10m.json')).json();
-          landUltra = topojson.feature(topo, topo.objects.land);
-        } catch (e) { landUltra = landHi; }
+        const topo = await fetchJson(['https://cdn.jsdelivr.net/npm/world-atlas@2/land-10m.json']);
+        if (topo) landUltra = topojson.feature(topo, topo.objects.land);
+        else landUltra = landHi;
+      }
+      // Higher-detail admin-1 lines
+      const admin1_10 = await fetchJson([
+        'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_10m_admin_1_states_provinces_lines.geojson',
+        'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_1_states_provinces_lines.geojson',
+        'https://cdn.jsdelivr.net/gh/PrinsFrank/natural-earth-vector-geojson-only@master/geojson/ne_10m_admin_1_states_provinces_lines.geojson'
+      ]);
+      if (admin1_10) admin1Lines = admin1_10;
+      // Admin-2 (counties / municipalities) — worldwide sparse; mainly useful for US/CA
+      if (!admin2Lines) {
+        admin2Lines = await fetchJson([
+          'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_10m_admin_2_counties_lakes.geojson',
+          'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_2_counties_lakes.geojson',
+          'https://cdn.jsdelivr.net/gh/PrinsFrank/natural-earth-vector-geojson-only@master/geojson/ne_10m_admin_2_counties_lakes.geojson',
+          'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_10m_admin_2_counties.geojson'
+        ]);
       }
       _detailLevel = 2;
     }
@@ -4383,6 +4430,55 @@ async function ensureMapDetail() {
   }
   _detailLoading = false;
   try { if (typeof drawMap === 'function') drawMap(); } catch (e) {}
+}
+
+function drawAdminLabels(zLvl, dpr) {
+  if (!admin1Polys || !projection || zLvl < 1.6) return;
+  const feats = admin1Polys.features || [];
+  if (!feats.length) return;
+  const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : '3d';
+  mapCtx.save();
+  const fontPx = Math.max(8, Math.min(12, 7 + zLvl * 0.9)) * dpr;
+  mapCtx.font = `600 ${fontPx}px Inter, system-ui, sans-serif`;
+  mapCtx.textAlign = 'center';
+  mapCtx.textBaseline = 'middle';
+  const maxLabels = zLvl > 3 ? 80 : zLvl > 2.2 ? 40 : 22;
+  let drawn = 0;
+  // Prefer labels near station
+  const slat = (station && station.lat) || 0;
+  const slon = (station && station.lon) || 0;
+  const scored = feats.map(f => {
+    try {
+      const c = d3.geoCentroid(f);
+      const dist = d3.geoDistance(c, [slon, slat]);
+      return { f, c, dist };
+    } catch (e) { return null; }
+  }).filter(Boolean).sort((a, b) => a.dist - b.dist);
+
+  for (let i = 0; i < scored.length && drawn < maxLabels; i++) {
+    const { f, c, dist } = scored[i];
+    // At moderate zoom only show nearby provinces
+    if (zLvl < 2.0 && dist > 0.35) continue;
+    if (zLvl < 2.8 && dist > 0.7) continue;
+    if (zLvl < 4.0 && dist > 1.4) continue;
+    const name = (f.properties && (f.properties.name || f.properties.NAME || f.properties.name_en)) || '';
+    if (!name || name.length > 24) continue;
+    const pt = projection(c);
+    if (!pt || !Number.isFinite(pt[0])) continue;
+    if (pt[0] < 8 || pt[1] < 8 || pt[0] > mapCanvas.width - 8 || pt[1] > mapCanvas.height - 8) continue;
+    if (mode !== 'flat') {
+      try {
+        if (d3.geoDistance(c, projection.invert([mapCanvas.width/2, mapCanvas.height/2])) > 1.15) continue;
+      } catch (e) {}
+    }
+    mapCtx.fillStyle = zLvl > 2.5 ? 'rgba(40, 55, 50, 0.78)' : 'rgba(220, 235, 230, 0.75)';
+    mapCtx.strokeStyle = zLvl > 2.5 ? 'rgba(255,255,255,0.65)' : 'rgba(0,0,0,0.45)';
+    mapCtx.lineWidth = 2 * dpr;
+    mapCtx.strokeText(name, pt[0], pt[1]);
+    mapCtx.fillText(name, pt[0], pt[1]);
+    drawn++;
+  }
+  mapCtx.restore();
 }
 
 function drawMapCities(zLvl, dpr) {
@@ -4981,14 +5077,44 @@ function drawMap() {
     } catch (e) {}
   }
 
-  // Country / province borders
+  // Country borders (national)
   if (countriesUse && (!perfMode || zLvl > 1.4)) {
     mapCtx.beginPath();
     pathGen(countriesUse);
-    mapCtx.strokeStyle = zLvl > 2.5 ? 'rgba(90, 110, 100, 0.4)' : (zLvl > 1.8 ? 'rgba(160, 200, 180, 0.25)' : 'rgba(180, 220, 200, 0.12)');
-    mapCtx.lineWidth = (zLvl > 2.5 ? 0.85 : 0.5) * dpr;
+    mapCtx.strokeStyle = zLvl > 2.5 ? 'rgba(60, 80, 70, 0.55)' : (zLvl > 1.8 ? 'rgba(140, 180, 160, 0.3)' : 'rgba(180, 220, 200, 0.12)');
+    mapCtx.lineWidth = (zLvl > 2.5 ? 1.1 : 0.55) * dpr;
     mapCtx.stroke();
   }
+
+  // State / province lines (Admin-1) — dashed-ish softer stroke
+  if (admin1Lines && zLvl > 1.3) {
+    try {
+      mapCtx.beginPath();
+      pathGen(admin1Lines);
+      if (mode === 'flat' && zLvl > 2) {
+        mapCtx.strokeStyle = 'rgba(90, 110, 100, 0.55)';
+        mapCtx.lineWidth = 0.9 * dpr;
+      } else {
+        mapCtx.strokeStyle = zLvl > 2 ? 'rgba(180, 210, 200, 0.35)' : 'rgba(160, 200, 180, 0.2)';
+        mapCtx.lineWidth = 0.7 * dpr;
+      }
+      mapCtx.stroke();
+    } catch (e) {}
+  }
+
+  // County / municipal lines (Admin-2) when highly zoomed
+  if (admin2Lines && zLvl > 3.0 && (!perfMode || zLvl > 3.5)) {
+    try {
+      mapCtx.beginPath();
+      pathGen(admin2Lines);
+      mapCtx.strokeStyle = mode === 'flat' ? 'rgba(120, 130, 120, 0.35)' : 'rgba(180, 200, 190, 0.2)';
+      mapCtx.lineWidth = 0.45 * dpr;
+      mapCtx.stroke();
+    } catch (e) {}
+  }
+
+  // Province / state name labels
+  try { drawAdminLabels(zLvl, dpr); } catch (e) {}
 
   // City labels (after land, before overlays)
   try { drawMapCities(zLvl, dpr); } catch (e) {}
