@@ -1466,6 +1466,38 @@ body.perfMode #dxTicker {
 
 
 #radarPanel, #radarCanvas { display: none !important; }
+
+#mapHardRefresh {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 8;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cyan);
+  background: rgba(8, 14, 22, 0.78);
+  border: 1px solid rgba(62, 230, 255, 0.45);
+  border-radius: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: auto;
+  line-height: 1.2;
+}
+#mapHardRefresh:hover {
+  color: #0d1a12;
+  background: rgba(62, 230, 255, 0.9);
+  border-color: rgba(62, 230, 255, 1);
+}
+#mapHardRefresh.spin { animation: refreshSpin 0.7s ease; }
+@media (orientation: landscape) and (max-height: 480px) {
+  #mapHardRefresh { font-size: 9px; padding: 4px 8px; right: 6px; bottom: 6px; }
+}
+
 /* toast force-hide */
 .toast, #toast { display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
 </style>
@@ -1475,6 +1507,7 @@ body.perfMode #dxTicker {
   <div id="mapFrame">
     <div class="mapFrameTitle"><span>Map · <strong id="mapFrameMode">3D</strong></span><span id="mapFrameQth">—</span></div>
     <canvas id="mapCanvas"></canvas>
+    <button type="button" id="mapHardRefresh" title="Hard refresh · resume globe spin · reload data" aria-label="Hard refresh">↻ Hard Refresh</button>
   </div>
 
   <div id="topBar">
@@ -1505,7 +1538,6 @@ body.perfMode #dxTicker {
     <div class="ctrlTools" id="ctrlTools">
       <button id="mapModeBtn" title="Cycle map: FLAT → 3D → AZI" aria-label="Map mode" aria-pressed="false">FLAT</button>
       <button id="perfBtn" title="Performance mode OFF — tap for smoother PS4 / slow browsers" aria-label="Performance mode" aria-pressed="false">PERF</button>
-      <button id="refreshBtn" title="Refresh data" aria-label="Refresh">↻</button>
       <button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button>
       <button id="setupBtn" title="Setup (S)">⚙</button>
     </div>
@@ -1751,12 +1783,36 @@ function togglePerfMode() {
     ? 'Performance mode ON · lite graphics · capped FPS'
     : 'Performance mode OFF · full quality');
 }
-function refreshAllData() {
-  const btn = document.getElementById('refreshBtn');
+/** Resume globe auto-spin after click/swipe, clear pan, reload live data. */
+function hardRefreshMap() {
+  mapUserInteract = false;
+  mapDrag = null;
+  mapPinch = null;
+  mapPanLon = 0;
+  mapPanLat = 0;
+  mapTilt = 0;
+  paused = false;
+  const btn = document.getElementById('mapHardRefresh');
   if (btn) {
     btn.classList.remove('spin');
     void btn.offsetWidth;
     btn.classList.add('spin');
+    setTimeout(() => { try { btn.classList.remove('spin'); } catch (e) {} }, 800);
+  }
+  try {
+    if (typeof setMapProjection === 'function') setMapProjection();
+    if (typeof drawMap === 'function') drawMap();
+  } catch (e) {}
+  refreshAllData();
+}
+
+function refreshAllData() {
+  const btn = document.getElementById('mapHardRefresh');
+  if (btn) {
+    btn.classList.remove('spin');
+    void btn.offsetWidth;
+    btn.classList.add('spin');
+    setTimeout(() => { try { btn.classList.remove('spin'); } catch (e) {} }, 800);
   }
   try {
     if (typeof fetchWeather === 'function') fetchWeather();
@@ -1766,12 +1822,10 @@ function refreshAllData() {
     if (typeof fetchPskReporter === 'function') fetchPskReporter();
     if (typeof fetchRoadsterJpl === 'function') fetchRoadsterJpl();
     if (typeof updateSatPanel === 'function') updateSatPanel();
-  if (typeof fetchPskReporter === 'function') fetchPskReporter();
-      if (typeof tickCountdown === 'function') tickCountdown();
+    if (typeof tickCountdown === 'function') tickCountdown();
     if (typeof drawMap === 'function') drawMap();
     if (typeof drawRadar === 'function') drawRadar();
   } catch (e) {}
-  showToast('Refreshed weather · bands · sats');
 }
 let spots = [];          // {call, lat, lon, band, age, distKm, bearing}
 let dxSpots = [];
@@ -2439,7 +2493,16 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
 
 document.getElementById('setupBtn').addEventListener('click', openSetup);
 document.getElementById('perfBtn').addEventListener('click', togglePerfMode);
-document.getElementById('refreshBtn').addEventListener('click', refreshAllData);
+(function(){
+  const rb = document.getElementById('refreshBtn');
+  if (rb) rb.addEventListener('click', refreshAllData);
+  const hb = document.getElementById('mapHardRefresh');
+  if (hb) hb.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    hardRefreshMap();
+  });
+})();
 document.getElementById('fsBtn').addEventListener('click', async () => {
   const el = document.documentElement;
   try {
@@ -2467,7 +2530,7 @@ document.addEventListener('keydown', (e) => {
   }
   if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
-    refreshAllData();
+    hardRefreshMap();
   }
 });
 
