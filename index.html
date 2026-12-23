@@ -1472,21 +1472,26 @@ body.perfMode #dxTicker {
   right: 10px;
   bottom: 10px;
   z-index: 8;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--cyan);
   background: rgba(8, 14, 22, 0.78);
   border: 1px solid rgba(62, 230, 255, 0.45);
   border-radius: 8px;
-  padding: 6px 10px;
   cursor: pointer;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   pointer-events: auto;
-  line-height: 1.2;
+  line-height: 1;
 }
 #mapHardRefresh:hover {
   color: #0d1a12;
@@ -1495,7 +1500,7 @@ body.perfMode #dxTicker {
 }
 #mapHardRefresh.spin { animation: refreshSpin 0.7s ease; }
 @media (orientation: landscape) and (max-height: 480px) {
-  #mapHardRefresh { font-size: 9px; padding: 4px 8px; right: 6px; bottom: 6px; }
+  #mapHardRefresh { width: 28px; height: 28px; font-size: 14px; right: 6px; bottom: 6px; }
 }
 
 /* toast force-hide */
@@ -1507,7 +1512,7 @@ body.perfMode #dxTicker {
   <div id="mapFrame">
     <div class="mapFrameTitle"><span>Map · <strong id="mapFrameMode">3D</strong></span><span id="mapFrameQth">—</span></div>
     <canvas id="mapCanvas"></canvas>
-    <button type="button" id="mapHardRefresh" title="Hard refresh · resume globe spin · reload data" aria-label="Hard refresh">↻ Hard Refresh</button>
+    <button type="button" id="mapHardRefresh" title="Hard refresh · resume globe spin · reload data" aria-label="Hard refresh">↻</button>
   </div>
 
   <div id="topBar">
