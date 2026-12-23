@@ -1512,7 +1512,7 @@ body.perfMode #dxTicker {
   <div id="mapFrame">
     <div class="mapFrameTitle"><span>Map · <strong id="mapFrameMode">3D</strong></span><span id="mapFrameQth">—</span></div>
     <canvas id="mapCanvas"></canvas>
-    <button type="button" id="mapHardRefresh" title="Hard refresh · resume globe spin · reload data" aria-label="Hard refresh">↻</button>
+    <button type="button" id="mapHardRefresh" title="Hard refresh page (bypass cache)" aria-label="Hard refresh">↻</button>
   </div>
 
   <div id="topBar">
@@ -1788,27 +1788,28 @@ function togglePerfMode() {
     ? 'Performance mode ON · lite graphics · capped FPS'
     : 'Performance mode OFF · full quality');
 }
-/** Resume globe auto-spin after click/swipe, clear pan, reload live data. */
+/** Full browser hard refresh (bypass cache) — same idea as Ctrl+Shift+R. */
 function hardRefreshMap() {
-  mapUserInteract = false;
-  mapDrag = null;
-  mapPinch = null;
-  mapPanLon = 0;
-  mapPanLat = 0;
-  mapTilt = 0;
-  paused = false;
   const btn = document.getElementById('mapHardRefresh');
   if (btn) {
     btn.classList.remove('spin');
     void btn.offsetWidth;
     btn.classList.add('spin');
-    setTimeout(() => { try { btn.classList.remove('spin'); } catch (e) {} }, 800);
   }
   try {
-    if (typeof setMapProjection === 'function') setMapProjection();
-    if (typeof drawMap === 'function') drawMap();
+    // Force reload from network, not disk/memory cache
+    if (typeof location !== 'undefined' && location.reload) {
+      location.reload(true);
+      return;
+    }
   } catch (e) {}
-  refreshAllData();
+  try {
+    const url = new URL(location.href);
+    url.searchParams.set('_hmc_r', String(Date.now()));
+    location.replace(url.toString());
+  } catch (e) {
+    location.href = location.href.split('#')[0].split('?')[0] + '?_hmc_r=' + Date.now();
+  }
 }
 
 function refreshAllData() {
