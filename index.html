@@ -1503,6 +1503,34 @@ body.perfMode #dxTicker {
   #mapHardRefresh { width: 28px; height: 28px; font-size: 14px; right: 6px; bottom: 6px; }
 }
 
+
+#fsRestoreOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+#fsRestoreBtn {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #0d1a12;
+  background: rgba(62, 230, 255, 0.95);
+  border: none;
+  border-radius: 12px;
+  padding: 16px 22px;
+  cursor: pointer;
+  box-shadow: 0 0 24px rgba(62, 230, 255, 0.35);
+}
+#fsRestoreBtn:active { transform: scale(0.98); }
+
 /* toast force-hide */
 .toast, #toast { display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
 </style>
@@ -1788,7 +1816,23 @@ function togglePerfMode() {
     ? 'Performance mode ON · lite graphics · capped FPS'
     : 'Performance mode OFF · full quality');
 }
-/** Full browser hard refresh (bypass cache) — same idea as Ctrl+Shift+R. */
+function isPageFullscreen() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+}
+
+async function enterPageFullscreen() {
+  const el = document.documentElement;
+  try {
+    if (el.requestFullscreen) await el.requestFullscreen();
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else if (el.msRequestFullscreen) el.msRequestFullscreen();
+    return isPageFullscreen();
+  } catch (e) {
+    return false;
+  }
+}
+
+/** Full browser hard refresh (bypass cache). Remembers fullscreen and restores after reload. */
 function hardRefreshMap() {
   const btn = document.getElementById('mapHardRefresh');
   if (btn) {
@@ -1797,7 +1841,11 @@ function hardRefreshMap() {
     btn.classList.add('spin');
   }
   try {
-    // Force reload from network, not disk/memory cache
+    // Browsers exit fullscreen on navigation — remember so we can restore
+    if (isPageFullscreen()) sessionStorage.setItem('hmc_restoreFs', '1');
+    else sessionStorage.removeItem('hmc_restoreFs');
+  } catch (e) {}
+  try {
     if (typeof location !== 'undefined' && location.reload) {
       location.reload(true);
       return;
@@ -1810,6 +1858,38 @@ function hardRefreshMap() {
   } catch (e) {
     location.href = location.href.split('#')[0].split('?')[0] + '?_hmc_r=' + Date.now();
   }
+}
+
+/** After hard refresh: try to re-enter fullscreen (may need one tap — browser policy). */
+function restoreFullscreenAfterReload() {
+  let want = false;
+  try { want = sessionStorage.getItem('hmc_restoreFs') === '1'; } catch (e) {}
+  if (!want) return;
+  try { sessionStorage.removeItem('hmc_restoreFs'); } catch (e) {}
+
+  const tryFs = async () => {
+    if (isPageFullscreen()) return true;
+    return await enterPageFullscreen();
+  };
+
+  // Attempt immediately (works on some WebViews / older browsers)
+  tryFs().then((ok) => {
+    if (ok || isPageFullscreen()) return;
+    // Browsers require a user gesture — show one-tap restore
+    if (document.getElementById('fsRestoreOverlay')) return;
+    const ov = document.createElement('div');
+    ov.id = 'fsRestoreOverlay';
+    ov.innerHTML = '<button type="button" id="fsRestoreBtn">Tap to return to full screen</button>';
+    document.body.appendChild(ov);
+    const go = async (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      await enterPageFullscreen();
+      try { ov.remove(); } catch (err) {}
+    };
+    ov.addEventListener('click', go);
+    const b = document.getElementById('fsRestoreBtn');
+    if (b) b.addEventListener('click', go);
+  });
 }
 
 function refreshAllData() {
@@ -5812,6 +5892,7 @@ function boot() {
       if (typeof resizeMapCanvas === 'function') resizeMapCanvas();
     } catch (e) {}
   });
+  try { if (typeof restoreFullscreenAfterReload === 'function') restoreFullscreenAfterReload(); } catch (e) {}
   if (typeof frame === 'function') requestAnimationFrame(frame);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
