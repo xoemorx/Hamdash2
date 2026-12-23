@@ -1531,6 +1531,37 @@ body.perfMode #dxTicker {
 }
 #fsRestoreBtn:active { transform: scale(0.98); }
 
+
+.cityRow {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.cityRow input { flex: 1 1 auto; min-width: 0; }
+#locBtn {
+  flex: 0 0 auto;
+  width: 44px;
+  min-width: 44px;
+  border-radius: 6px;
+  border: 1px solid rgba(62, 230, 255, 0.45);
+  background: rgba(8, 18, 28, 0.85);
+  color: var(--cyan);
+  font-size: 18px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+#locBtn:hover {
+  background: rgba(62, 230, 255, 0.2);
+  border-color: rgba(62, 230, 255, 0.85);
+}
+#locBtn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
 /* toast force-hide */
 .toast, #toast { display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
 </style>
@@ -1714,8 +1745,11 @@ body.perfMode #dxTicker {
       </div>
     </div>
     <div class="field">
-      <label>City, Country <span>primary · clears grid &amp; lat/lon when emptied</span></label>
-      <input id="inTown" type="text" placeholder="Winnipeg, Canada" autocomplete="off">
+      <label>City, Country <span>primary · or use device location</span></label>
+      <div class="cityRow">
+        <input id="inTown" type="text" placeholder="Winnipeg, Canada" autocomplete="off">
+        <button type="button" id="locBtn" title="Use device location">📍</button>
+      </div>
     </div>
     <div class="field">
       <label>Time zone</label>
@@ -2339,6 +2373,82 @@ function latLonToGrid(lat, lon, precision = 6) {
 
 /* ─── Persistence ─── */
 
+
+/** Reverse-geocode lat/lon → "City, Country" via Open-Meteo. */
+async function reverseGeocode(lat, lon) {
+  const url = 'https://geocoding-api.open-meteo.com/v1/reverse?latitude=' +
+    encodeURIComponent(lat) + '&longitude=' + encodeURIComponent(lon) +
+    '&language=en&format=json';
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) return null;
+  const d = await r.json();
+  // API may return results array or a single object depending on version
+  const hit = (d.results && d.results[0]) || d;
+  if (!hit || (hit.latitude == null && !hit.name)) return null;
+  const name = [hit.name, hit.admin1, hit.country].filter(Boolean).join(', ');
+  return {
+    name: name || null,
+    tz: hit.timezone || null,
+    country: hit.country || ''
+  };
+}
+
+/** Fill setup fields from device GPS. */
+async function useDeviceLocation() {
+  const btn = document.getElementById('locBtn');
+  if (!navigator.geolocation) {
+    alert('Geolocation is not available in this browser.');
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  const restore = () => { if (btn) { btn.disabled = false; btn.textContent = '📍'; } };
+
+  const pos = await new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, {
+      enableHighAccuracy: true,
+      timeout: 20000,
+      maximumAge: 60000
+    });
+  }).catch((err) => {
+    restore();
+    const msg = (err && err.code === 1)
+      ? 'Location permission denied.'
+      : (err && err.message) ? err.message : 'Could not get device location.';
+    alert(msg);
+    return null;
+  });
+  if (!pos) return;
+
+  const lat = pos.coords.latitude;
+  const lon = pos.coords.longitude;
+  const latEl = document.getElementById('inLat');
+  const lonEl = document.getElementById('inLon');
+  const gridEl = document.getElementById('inGrid');
+  const townEl = document.getElementById('inTown');
+  const tzEl = document.getElementById('inTz');
+  if (latEl) latEl.value = lat.toFixed(4);
+  if (lonEl) lonEl.value = lon.toFixed(4);
+  if (gridEl && typeof latLonToGrid === 'function') {
+    gridEl.value = latLonToGrid(lat, lon, 6) || '';
+  }
+
+  try {
+    const rev = await reverseGeocode(lat, lon);
+    if (rev && rev.name && townEl) townEl.value = rev.name;
+    if (rev && rev.tz && tzEl) {
+      if (![...tzEl.options].some(o => o.value === rev.tz)) {
+        const o = document.createElement('option');
+        o.value = rev.tz; o.textContent = rev.tz;
+        tzEl.appendChild(o);
+      }
+      tzEl.value = rev.tz;
+    }
+  } catch (e) {
+    if (typeof console !== 'undefined') console.warn('[HMC] reverse geocode', e);
+  }
+  restore();
+}
+
 /** Geocode "City, Country" via Open-Meteo (same source as weather city picker). */
 async function geocodeCity(query) {
   const q = (query || '').trim();
@@ -2577,6 +2687,13 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
   });
 })();
 
+(function(){
+  const b = document.getElementById('locBtn');
+  if (b) b.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (typeof useDeviceLocation === 'function') useDeviceLocation();
+  });
+})();
 document.getElementById('setupBtn').addEventListener('click', openSetup);
 document.getElementById('perfBtn').addEventListener('click', togglePerfMode);
 (function(){
