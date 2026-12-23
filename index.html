@@ -1467,7 +1467,7 @@ body.perfMode #dxTicker {
 
 #radarPanel, #radarCanvas { display: none !important; }
 
-#mapHardRefresh {
+#mapSpinBtn {
   position: absolute;
   right: 10px;
   bottom: 10px;
@@ -1475,17 +1475,15 @@ body.perfMode #dxTicker {
   width: 32px;
   height: 32px;
   padding: 0;
-  display: inline-flex;
+  display: none; /* shown only in 3D globe mode via body class */
   align-items: center;
   justify-content: center;
   font-family: var(--mono);
   font-size: 16px;
   font-weight: 700;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--cyan);
+  color: var(--amber);
   background: rgba(8, 14, 22, 0.78);
-  border: 1px solid rgba(62, 230, 255, 0.45);
+  border: 1px solid rgba(255, 182, 39, 0.5);
   border-radius: 8px;
   cursor: pointer;
   backdrop-filter: blur(8px);
@@ -1493,14 +1491,15 @@ body.perfMode #dxTicker {
   pointer-events: auto;
   line-height: 1;
 }
-#mapHardRefresh:hover {
+body.globeMap #mapSpinBtn { display: inline-flex; }
+#mapSpinBtn:hover {
   color: #0d1a12;
-  background: rgba(62, 230, 255, 0.9);
-  border-color: rgba(62, 230, 255, 1);
+  background: rgba(255, 182, 39, 0.9);
+  border-color: rgba(255, 182, 39, 1);
 }
 #mapHardRefresh.spin { animation: refreshSpin 0.7s ease; }
 @media (orientation: landscape) and (max-height: 480px) {
-  #mapHardRefresh { width: 28px; height: 28px; font-size: 14px; right: 6px; bottom: 6px; }
+  #mapSpinBtn { width: 28px; height: 28px; font-size: 14px; right: 6px; bottom: 6px; }
 }
 
 
@@ -1571,7 +1570,7 @@ body.perfMode #dxTicker {
   <div id="mapFrame">
     <div class="mapFrameTitle"><span>Map · <strong id="mapFrameMode">3D</strong></span><span id="mapFrameQth">—</span></div>
     <canvas id="mapCanvas"></canvas>
-    <button type="button" id="mapHardRefresh" title="Hard refresh page (bypass cache)" aria-label="Hard refresh">↻</button>
+    <button type="button" id="mapSpinBtn" title="Reset zoom &amp; resume globe spin" aria-label="Resume spin">⟳</button>
   </div>
 
   <div id="topBar">
@@ -1602,6 +1601,7 @@ body.perfMode #dxTicker {
     <div class="ctrlTools" id="ctrlTools">
       <button id="mapModeBtn" title="Cycle map: FLAT → 3D → AZI" aria-label="Map mode" aria-pressed="false">FLAT</button>
       <button id="perfBtn" title="Performance mode OFF — tap for smoother PS4 / slow browsers" aria-label="Performance mode" aria-pressed="false">PERF</button>
+      <button id="mapHardRefresh" title="Hard refresh page (bypass cache)" aria-label="Hard refresh">↻</button>
       <button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button>
       <button id="setupBtn" title="Setup (S)">⚙</button>
     </div>
@@ -2785,6 +2785,15 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
     if (typeof useDeviceLocation === 'function') useDeviceLocation();
   });
 })();
+
+(function(){
+  const sb = document.getElementById('mapSpinBtn');
+  if (sb) sb.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof resumeGlobeSpin === 'function') resumeGlobeSpin();
+  });
+})();
 document.getElementById('setupBtn').addEventListener('click', openSetup);
 document.getElementById('perfBtn').addEventListener('click', togglePerfMode);
 (function(){
@@ -3825,11 +3834,15 @@ function applyMapView() {
   flatMap = (mapViewMode === 'flat');
   if (mapViewMode === 'flat') {
     if (!(mapZoom > 0.5)) mapZoom = flatMapZoom();
+  } else if (mapViewMode === 'azi') {
+    mapZoom = 1;
   } else {
-    mapZoom = 1; // no zoom on globe/azi
+    // globe: start at 1× unless already mid-zoom from this mode
+    if (!(mapZoom > 0.5) || mapZoom > 8) mapZoom = 1;
   }
   document.body.classList.toggle('flatMap', mapViewMode === 'flat');
   document.body.classList.toggle('aziMap', mapViewMode === 'azi');
+  document.body.classList.toggle('globeMap', mapViewMode === '3d');
   const btn = document.getElementById('mapModeBtn');
   if (btn) {
     const labels = { flat: 'FLAT', '3d': 'GLOBE', azi: 'AZI' };
@@ -3954,13 +3967,14 @@ function setMapProjection() {
       .scale(R / Math.PI)
       .clipAngle(180);
   } else {
+    const gz = Math.max(0.55, Math.min(8, mapZoom || 1));
     projection = d3.geoOrthographic()
-      .scale(Math.min(w, h) * 0.42)
+      .scale(Math.min(w, h) * 0.42 * gz)
       .translate([w / 2, h / 2])
       .clipAngle(90)
       // Center on station: rotate so [lon,lat] is at the front of the globe
       .rotate([-lon - (mapRotation || 0), -lat, 0])
-      .precision(0.5);
+      .precision(gz > 2 ? 0.3 : 0.5);
   }
   pathGen = d3.geoPath(projection, mapCtx);
   const modeEl = document.getElementById('mapFrameMode');
@@ -3994,26 +4008,54 @@ function recenterMapOnStation() {
 
 function setMapZoom(z) {
   const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : (flatMap ? 'flat' : '3d');
-  // Zoom only on flat (Mercator) map — globe and AZI keep fixed scale
-  if (mode !== 'flat') {
+  // Flat + 3D globe zoomable; AZI stays fixed framing
+  if (mode === 'azi') {
     mapZoom = 1;
     return;
   }
-  mapZoom = Math.max(0.4, Math.min(12, Number(z) || 1));
+  const maxZ = mode === '3d' ? 8 : 12;
+  const minZ = mode === '3d' ? 0.55 : 0.4;
+  mapZoom = Math.max(minZ, Math.min(maxZ, Number(z) || 1));
   try {
     if (typeof setMapProjection === 'function') setMapProjection();
+    if (typeof ensureMapDetail === 'function') ensureMapDetail();
     if (typeof drawMap === 'function') drawMap();
   } catch (e) {}
 }
 function zoomMapBy(factor) {
   const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : (flatMap ? 'flat' : '3d');
-  if (mode !== 'flat') return; // zoom locked to flat map only
+  if (mode === 'azi') return;
   setMapZoom((mapZoom || 1) * factor);
 }
 function resetMapView() {
-  mapZoom = 1; mapPanLon = 0; mapPanLat = 0; mapTilt = 0;
-  mapUserInteract = false; mapRotation = 0;
+  mapZoom = (mapViewMode === 'flat' && typeof flatMapZoom === 'function') ? flatMapZoom() : 1;
+  mapPanLon = 0; mapPanLat = 0; mapTilt = 0;
+  mapUserInteract = false;
+  if (mapViewMode === '3d') mapRotation = mapRotation || 0;
+  else mapRotation = 0;
   if (typeof setMapProjection === 'function') setMapProjection();
+  if (typeof drawMap === 'function') drawMap();
+}
+
+/** Reset zoom to full globe and resume auto-spin (or just resume if already at 1×). */
+function resumeGlobeSpin() {
+  const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : '3d';
+  if (mode !== '3d') return;
+  const zoomed = (mapZoom || 1) > 1.08 || (mapZoom || 1) < 0.92 || Math.abs(mapPanLon || 0) > 0.5 || Math.abs(mapTilt || 0) > 0.5;
+  mapZoom = 1;
+  mapPanLon = 0;
+  mapPanLat = 0;
+  mapTilt = 0;
+  mapUserInteract = false;
+  mapDrag = null;
+  mapPinch = null;
+  paused = false;
+  try {
+    if (typeof setMapProjection === 'function') setMapProjection();
+    if (typeof drawMap === 'function') drawMap();
+  } catch (e) {}
+  const btn = document.getElementById('mapSpinBtn');
+  if (btn) btn.title = zoomed ? 'Zoomed out · spinning' : 'Spinning resumed';
 }
 function touchDistance(touches) {
   const a = touches[0], b = touches[1];
@@ -4036,10 +4078,11 @@ function bindMapInteraction() {
 
   // —— PC: mouse wheel zoom (flat only) ——
   const onWheel = (e) => {
-    if (!isFlatMapMode()) return;
+    const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : '3d';
+    if (mode === 'azi') return;
     e.preventDefault();
     e.stopPropagation();
-    // Smooth, direction-aware; trackpads send small deltas
+    mapUserInteract = true;
     const dy = e.deltaY;
     const factor = dy > 0 ? (dy > 40 ? 0.85 : 0.92) : (dy < -40 ? 1.18 : 1.08);
     zoomMapBy(factor);
@@ -4069,11 +4112,13 @@ function bindMapInteraction() {
     canvas.classList.remove('isDragging');
   };
 
-  // Left-click drag (pan). Right-click = zoom out once (flat).
+  // Left-click drag (pan). Right-click = zoom out (flat/globe).
   canvas.addEventListener('mousedown', (e) => {
     if (e.button === 2) {
-      if (isFlatMapMode()) {
+      const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : '3d';
+      if (mode !== 'azi') {
         e.preventDefault();
+        mapUserInteract = true;
         zoomMapBy(0.85);
       }
       return;
@@ -4089,12 +4134,15 @@ function bindMapInteraction() {
   });
   window.addEventListener('mouseup', endDrag);
   canvas.addEventListener('contextmenu', (e) => {
-    if (isFlatMapMode()) e.preventDefault();
+    const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : '3d';
+    if (mode !== 'azi') e.preventDefault();
   });
-  // Double-click zoom in (flat)
+  // Double-click zoom in (flat + globe)
   canvas.addEventListener('dblclick', (e) => {
-    if (!isFlatMapMode()) return;
+    const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : '3d';
+    if (mode === 'azi') return;
     e.preventDefault();
+    mapUserInteract = true;
     zoomMapBy(1.25);
   });
 
@@ -4124,9 +4172,12 @@ function bindMapInteraction() {
         mapPinch = { dist: Math.max(1, touchDistance(e.touches)), zoom: mapZoom || 1 };
       }
       const d = Math.max(1, touchDistance(e.touches));
-      if (isFlatMapMode() && mapPinch.dist > 0) {
-        // Direct zoom — no intermediate function that might early-return incorrectly
-        mapZoom = Math.max(0.4, Math.min(12, mapPinch.zoom * (d / mapPinch.dist)));
+      const mode = (typeof mapViewMode !== 'undefined') ? mapViewMode : '3d';
+      if (mode !== 'azi' && mapPinch.dist > 0) {
+        mapUserInteract = true;
+        const maxZ = mode === '3d' ? 8 : 12;
+        const minZ = mode === '3d' ? 0.55 : 0.4;
+        mapZoom = Math.max(minZ, Math.min(maxZ, mapPinch.zoom * (d / mapPinch.dist)));
       }
       return;
     }
@@ -4253,6 +4304,31 @@ function initSunPanel() {
   }
   applySunMode(sunMode);
   setInterval(() => applySunMode(sunMode), 15 * 60 * 1000);
+}
+
+
+let landHi = null;
+let countriesHi = null;
+let _detailLoading = false;
+async function ensureMapDetail() {
+  const z = mapZoom || 1;
+  if (z < 1.5 || _detailLoading) return;
+  if (landHi && countriesHi) return;
+  _detailLoading = true;
+  try {
+    if (!landHi) {
+      const topo = await (await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/land-50m.json')).json();
+      landHi = topojson.feature(topo, topo.objects.land);
+    }
+    if (!countriesHi) {
+      const ctopo = await (await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json')).json();
+      countriesHi = topojson.feature(ctopo, ctopo.objects.countries);
+    }
+  } catch (e) {
+    if (typeof console !== 'undefined') console.warn('[HMC] hi-res map', e);
+  }
+  _detailLoading = false;
+  try { if (typeof drawMap === 'function') drawMap(); } catch (e) {}
 }
 
 async function initMap() {
@@ -4727,6 +4803,10 @@ function drawMap() {
     }
     const lon = lon0 + (mapUserInteract ? (mapPanLon || 0) : (mapRotation || 0));
     const lat = Math.max(-85, Math.min(85, lat0 + (mapUserInteract ? (mapTilt || 0) : 0)));
+    const gz = Math.max(0.55, Math.min(8, mapZoom || 1));
+    if (typeof projection.scale === 'function') {
+      projection.scale(Math.min(w, h) * 0.42 * gz);
+    }
     projection.rotate([-lon, -lat, 0]);
   }
   if (isGlobe) {
@@ -4755,19 +4835,23 @@ function drawMap() {
     mapCtx.fill();
   }
 
-  // Subtle graticule
-  if (!perfMode) {
+  // Graticule denser when zoomed in
+  const zLvl = Math.max(0.4, mapZoom || 1);
+  if (!perfMode || zLvl > 1.4) {
+    const step = zLvl > 3.5 ? 5 : zLvl > 2 ? 10 : 20;
     mapCtx.beginPath();
-    pathGen(d3.geoGraticule().step([20, 20])());
-    mapCtx.strokeStyle = 'rgba(120, 180, 230, 0.08)';
-    mapCtx.lineWidth = 0.5 * dpr;
+    pathGen(d3.geoGraticule().step([step, step])());
+    mapCtx.strokeStyle = zLvl > 2 ? 'rgba(120, 180, 230, 0.16)' : 'rgba(120, 180, 230, 0.08)';
+    mapCtx.lineWidth = (zLvl > 2 ? 0.65 : 0.5) * dpr;
     mapCtx.stroke();
   }
 
-  // Land — warmer, more visible continents
-  if (land) {
+  // Land — prefer higher-res mesh when zoomed
+  const landUse = (zLvl > 1.8 && typeof landHi !== 'undefined' && landHi) ? landHi : land;
+  const countriesUse = (zLvl > 1.6 && typeof countriesHi !== 'undefined' && countriesHi) ? countriesHi : countries;
+  if (landUse) {
     mapCtx.beginPath();
-    pathGen(land);
+    pathGen(landUse);
     if (mode === 'flat') {
       mapCtx.fillStyle = 'rgba(52, 110, 72, 0.92)';
     } else {
@@ -4778,17 +4862,17 @@ function drawMap() {
       mapCtx.fillStyle = landGrad;
     }
     mapCtx.fill();
-    mapCtx.strokeStyle = flatMap ? 'rgba(160, 210, 180, 0.35)' : 'rgba(140, 200, 170, 0.22)';
-    mapCtx.lineWidth = (flatMap ? 0.9 : 0.7) * dpr;
+    mapCtx.strokeStyle = mode === 'flat' ? 'rgba(160, 210, 180, 0.35)' : 'rgba(140, 200, 170, 0.22)';
+    mapCtx.lineWidth = (mode === 'flat' ? 0.9 : 0.7) * dpr;
     mapCtx.stroke();
   }
 
-  // Country borders (faint)
-  if (countries && !perfMode) {
+  // Country borders — stronger when zoomed
+  if (countriesUse && (!perfMode || zLvl > 1.5)) {
     mapCtx.beginPath();
-    pathGen(countries);
-    mapCtx.strokeStyle = 'rgba(180, 220, 200, 0.12)';
-    mapCtx.lineWidth = 0.45 * dpr;
+    pathGen(countriesUse);
+    mapCtx.strokeStyle = zLvl > 2.2 ? 'rgba(200, 230, 210, 0.28)' : 'rgba(180, 220, 200, 0.12)';
+    mapCtx.lineWidth = (zLvl > 2.2 ? 0.7 : 0.45) * dpr;
     mapCtx.stroke();
   }
 
