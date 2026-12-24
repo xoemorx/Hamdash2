@@ -249,41 +249,29 @@ body.globeOnly #mapFrame {
   box-sizing: border-box;
 }
 
-#sunMoonRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px 10px;
-  border-top: 1px solid rgba(62, 230, 255, 0.12);
-  flex: 0 0 auto;
-  min-height: 44px;
-}
-#moonPhaseCanvas {
-  width: 36px;
-  height: 36px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: #0a1018;
-  box-shadow: 0 0 0 1px rgba(200, 210, 230, 0.25);
-}
-.sunMoonText { min-width: 0; flex: 1 1 auto; }
-.sunMoonName {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink);
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sunMoonMeta {
-  font-family: var(--mono);
-  font-size: 10px;
-  color: var(--dim);
-  margin-top: 2px;
-  letter-spacing: 0.04em;
-}
 
+
+
+
+
+
+
+#sunImgWrap { position: relative; }
+#moonPhaseView {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+#sunImgWrap.showingMoon #sunImg { display: none; }
+#sunImgWrap.showingMoon #moonPhaseView { display: block; }
+#sunModes button[data-sun="moon"].on {
+  color: #0d1a12;
+  background: rgba(220, 210, 160, 0.9);
+  border-color: rgba(220, 210, 160, 1);
+}
 #sunPanel {
   position: relative;
   width: 100%;
@@ -1224,14 +1212,10 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
   #sunPanel .sunTitle,
   #sunPanel #sunModes,
   #sunPanel #sunCaption { display: none; }
-  #sunPanel #sunMoonRow {
-    padding: 4px 6px;
-    gap: 6px;
-    min-height: 32px;
-  }
-  #sunPanel #moonPhaseCanvas { width: 26px; height: 26px; }
-  #sunPanel .sunMoonName { font-size: 10px; }
-  #sunPanel .sunMoonMeta { font-size: 9px; }
+  #sunPanel 
+  #sunPanel 
+  #sunPanel 
+  #sunPanel 
   #sunPanel #sunImgWrap {
     flex: 0 0 auto;
     width: min(100%, 22vh, 160px);
@@ -1681,16 +1665,13 @@ body.globeMap #mapSpinBtn { display: inline-flex; }
       <button type="button" data-sun="quiet">Quiet corona</button>
       <button type="button" data-sun="flaring">Flaring</button>
       <button type="button" data-sun="visible">Visible</button>
+      <button type="button" data-sun="moon">Moon</button>
     </div>
-    <div id="sunImgWrap"><img id="sunImg" alt="SDO solar image" /></div>
+    <div id="sunImgWrap">
+      <img id="sunImg" alt="SDO solar image" />
+      <canvas id="moonPhaseView" aria-hidden="true"></canvas>
+    </div>
     <div id="sunCaption">Loading NASA SDO…</div>
-    <div id="sunMoonRow" title="Current moon phase">
-      <canvas id="moonPhaseCanvas" width="36" height="36" aria-hidden="true"></canvas>
-      <div class="sunMoonText">
-        <div class="sunMoonName" id="sunMoonName">Moon · —</div>
-        <div class="sunMoonMeta" id="sunMoonMeta">—</div>
-      </div>
-    </div>
   </div>
   </div><!-- /leftCol -->
 
@@ -4435,10 +4416,121 @@ const SUN_MODES = {
   }
 };
 let sunMode = localStorage.getItem('hmc_sunMode') || 'corona';
-if (!SUN_MODES[sunMode]) sunMode = 'corona';
+if (sunMode !== 'moon' && !SUN_MODES[sunMode]) sunMode = 'corona';
+
+function moonPhaseInfo(date = new Date()) {
+  const knownNew = Date.UTC(2000, 0, 6, 18, 14);
+  let age = ((date.getTime() - knownNew) / 86400000) % 29.53058867;
+  if (age < 0) age += 29.53058867;
+  const phaseAngle = (age / 29.53058867) * 2 * Math.PI;
+  const frac = 0.5 * (1 - Math.cos(phaseAngle));
+  const name = (typeof moonPhaseName === 'function') ? moonPhaseName(date) : 'Moon';
+  return { age, frac, phaseAngle, name, waxing: age < 29.53058867 / 2 };
+}
+
+/** Draw current moon phase into the shared sun image area (portrait + landscape). */
+function renderMoonPhaseView() {
+  const canvas = document.getElementById('moonPhaseView');
+  const wrap = document.getElementById('sunImgWrap');
+  if (!canvas || !wrap) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.max(80, wrap.clientWidth || 160);
+  const h = Math.max(80, wrap.clientHeight || 160);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const { age, frac, phaseAngle, name, waxing } = moonPhaseInfo();
+  const W = canvas.width, H = canvas.height;
+  const bg = ctx.createRadialGradient(W * 0.5, H * 0.45, 0, W * 0.5, H * 0.5, Math.max(W, H) * 0.7);
+  bg.addColorStop(0, '#0c1420');
+  bg.addColorStop(1, '#04080f');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(220,230,255,0.5)';
+  for (let i = 0; i < 30; i++) {
+    const x = (Math.sin(i * 12.7) * 0.5 + 0.5) * W;
+    const y = (Math.cos(i * 7.3) * 0.5 + 0.5) * H;
+    ctx.beginPath();
+    ctx.arc(x, y, ((i % 3 === 0) ? 1.2 : 0.7) * dpr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const cx = W / 2, cy = H * 0.44;
+  const R = Math.min(W, H) * 0.30;
+  // Disc
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fillStyle = '#151a24';
+  ctx.fill();
+  ctx.clip();
+  const lg = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.3, R * 0.05, cx, cy, R);
+  lg.addColorStop(0, '#f4efdf');
+  lg.addColorStop(0.5, '#d8d0bc');
+  lg.addColorStop(1, '#8f8878');
+  // Start fully lit then mask dark side
+  ctx.fillStyle = lg;
+  ctx.fillRect(cx - R - 2, cy - R - 2, 2 * R + 4, 2 * R + 4);
+  const cosPA = Math.cos(phaseAngle);
+  ctx.fillStyle = '#12161e';
+  if (frac < 0.02) {
+    ctx.fillRect(cx - R - 2, cy - R - 2, 2 * R + 4, 2 * R + 4);
+  } else if (frac < 0.98) {
+    // Standard terminator: half + ellipse
+    if (waxing) {
+      // dark left half
+      ctx.beginPath();
+      ctx.rect(cx - R - 2, cy - R - 2, R + 2, 2 * R + 4);
+      ctx.fill();
+      if (cosPA > 0) {
+        // add dark ellipse (closing toward new from right of center)
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, Math.abs(cosPA) * R, R, 0, -Math.PI / 2, Math.PI / 2);
+        ctx.fill();
+      } else {
+        // remove dark from left via light ellipse
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, Math.abs(cosPA) * R, R, 0, -Math.PI / 2, Math.PI / 2);
+        ctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    } else {
+      ctx.beginPath();
+      ctx.rect(cx, cy - R - 2, R + 2, 2 * R + 4);
+      ctx.fill();
+      if (cosPA > 0) {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, Math.abs(cosPA) * R, R, 0, Math.PI / 2, -Math.PI / 2);
+        ctx.fill();
+      } else {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, Math.abs(cosPA) * R, R, 0, Math.PI / 2, -Math.PI / 2);
+        ctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    }
+  }
+  ctx.restore();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(230,225,200,0.4)';
+  ctx.lineWidth = 1.5 * dpr;
+  ctx.stroke();
+  // Labels drawn on canvas so landscape (caption hidden) still shows info
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = 'rgba(235,238,245,0.95)';
+  ctx.font = '600 ' + (Math.max(11, Math.min(16, W / 12)) * dpr) + 'px Inter, system-ui, sans-serif';
+  ctx.fillText(name, cx, cy + R + 8 * dpr);
+  ctx.fillStyle = 'rgba(160,180,200,0.9)';
+  ctx.font = '500 ' + (Math.max(9, Math.min(12, W / 16)) * dpr) + 'px ui-monospace, monospace';
+  ctx.fillText(Math.round(frac * 100) + '% lit  ·  age ' + age.toFixed(1) + ' d', cx, cy + R + 26 * dpr);
+}
 
 function applySunMode(mode) {
-  if (!SUN_MODES[mode]) return;
+  if (mode !== 'moon' && !SUN_MODES[mode]) return;
   sunMode = mode;
   localStorage.setItem('hmc_sunMode', mode);
   document.querySelectorAll('#sunModes button').forEach(b => {
@@ -4446,17 +4538,26 @@ function applySunMode(mode) {
   });
   const img = document.getElementById('sunImg');
   const cap = document.getElementById('sunCaption');
+  const wrap = document.getElementById('sunImgWrap');
+  if (mode === 'moon') {
+    if (wrap) wrap.classList.add('showingMoon');
+    try { renderMoonPhaseView(); } catch (e) {}
+    if (cap) {
+      const info = moonPhaseInfo();
+      cap.textContent = info.name + ' · ' + Math.round(info.frac * 100) + '% lit · age ' + info.age.toFixed(1) + ' d';
+    }
+    return;
+  }
+  if (wrap) wrap.classList.remove('showingMoon');
   const info = SUN_MODES[mode];
   if (cap) cap.textContent = info.label + ' · loading…';
   if (img) {
     const bust = '?t=' + Date.now();
     img.onload = () => { if (cap) cap.textContent = info.note + ' · NASA/SDO'; };
     img.onerror = () => {
-      // fallback alternate SDO path
       if (img.dataset.fallback !== '1') {
         img.dataset.fallback = '1';
-        const alt = info.url.replace('latest_1024_', 'latest_512_');
-        img.src = alt + bust;
+        img.src = info.url.replace('latest_1024_', 'latest_512_') + bust;
       } else if (cap) cap.textContent = 'Image unavailable · try another mode';
     };
     img.dataset.fallback = '';
@@ -4464,10 +4565,10 @@ function applySunMode(mode) {
   }
 }
 function cycleSunMode() {
-  const keys = Object.keys(SUN_MODES);
+  // SDO modes, then Moon, then back to first SDO
+  const keys = Object.keys(SUN_MODES).concat(['moon']);
   const i = Math.max(0, keys.indexOf(sunMode));
   applySunMode(keys[(i + 1) % keys.length]);
-  // No toast — keeps landscape layout clean
 }
 
 function initSunPanel() {
@@ -4490,10 +4591,12 @@ function initSunPanel() {
       cycleSunMode();
     });
   }
+  if (sunMode !== 'moon' && !SUN_MODES[sunMode]) sunMode = 'corona';
   applySunMode(sunMode);
   setInterval(() => applySunMode(sunMode), 15 * 60 * 1000);
-  try { updateSunMoonPanel(); } catch (e) {}
-  setInterval(() => { try { updateSunMoonPanel(); } catch (e) {} }, 60 * 60 * 1000);
+  window.addEventListener('resize', () => {
+    if (sunMode === 'moon') { try { renderMoonPhaseView(); } catch (e) {} }
+  });
 }
 
 
