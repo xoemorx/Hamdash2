@@ -1846,6 +1846,12 @@ function togglePerfMode() {
   perfMode = !perfMode;
   localStorage.setItem('hmc_perf_v2', perfMode ? '1' : '0');
   applyPerfMode();
+  try {
+    if (typeof setMapProjection === 'function') setMapProjection();
+    if (typeof drawMap === 'function') drawMap();
+    // Leaving LITE → load detail again if zoomed
+    if (!perfMode && typeof ensureMapDetail === 'function') ensureMapDetail();
+  } catch (e) {}
   showToast(perfMode
     ? 'Performance mode ON · lite graphics · capped FPS'
     : 'Performance mode OFF · full quality');
@@ -4343,10 +4349,12 @@ const MAP_CITIES = [
 ];
 
 async function ensureMapDetail() {
+  // LITE mode: skip hi-res / admin / lake fetches for speed
+  if (typeof perfMode !== 'undefined' && perfMode) return;
   const z = mapZoom || 1;
-  if (z < 1.25 || _detailLoading) return;
-  const need50 = z >= 1.25 && _detailLevel < 1;
-  const need10 = z >= 2.8 && _detailLevel < 2;
+  if (_detailLoading) return;
+  const need50 = _detailLevel < 1 && z >= 0.8;
+  const need10 = _detailLevel < 2 && z >= 2.5;
   if (!need50 && !need10) return;
   _detailLoading = true;
 
@@ -5019,9 +5027,13 @@ function drawMap() {
 
   const isFlat = mode === 'flat';
   if (isFlat) {
-    // Mercator ocean — darker at world view, lighter Google-like when zoomed
-    const zf = Math.max(0.4, mapZoom || 1);
-    mapCtx.fillStyle = zf > 2.2 ? '#a8d4f0' : (zf > 1.4 ? '#1a4a6e' : '#0a2744');
+    // LITE: classic dark ocean; FULL: lightens when zoomed
+    if (typeof perfMode !== 'undefined' && perfMode) {
+      mapCtx.fillStyle = '#0a2744';
+    } else {
+      const zf = Math.max(0.4, mapZoom || 1);
+      mapCtx.fillStyle = zf > 2.2 ? '#a8d4f0' : (zf > 1.4 ? '#1a4a6e' : '#0a2744');
+    }
     mapCtx.fillRect(0, 0, w, h);
   } else {
     mapCtx.beginPath();
@@ -5036,138 +5048,156 @@ function drawMap() {
     mapCtx.fill();
   }
 
-  // Graticule denser when zoomed in
   const zLvl = Math.max(0.4, mapZoom || 1);
-  if (!perfMode || zLvl > 1.4) {
-    const step = zLvl > 4 ? 2 : zLvl > 2.5 ? 5 : zLvl > 1.6 ? 10 : 20;
-    mapCtx.beginPath();
-    pathGen(d3.geoGraticule().step([step, step])());
-    mapCtx.strokeStyle = zLvl > 2 ? 'rgba(100, 150, 190, 0.18)' : 'rgba(120, 180, 230, 0.08)';
-    mapCtx.lineWidth = (zLvl > 2 ? 0.6 : 0.5) * dpr;
-    mapCtx.stroke();
-  }
+  const lite = !!(typeof perfMode !== 'undefined' && perfMode);
 
-  // Land resolution ladder: 110m → 50m → 10m
-  const landUse = (zLvl > 3.2 && landUltra) ? landUltra
-    : (zLvl > 1.5 && landHi) ? landHi
-    : land;
-  const countriesUse = (zLvl > 1.45 && countriesHi) ? countriesHi : countries;
-
-  // Google-like land / ocean palette when zoomed on flat
-  if (landUse) {
-    mapCtx.beginPath();
-    pathGen(landUse);
-    if (mode === 'flat') {
-      mapCtx.fillStyle = zLvl > 2 ? 'rgba(196, 218, 180, 0.96)' : 'rgba(70, 130, 90, 0.92)';
-    } else {
-      const landGrad = mapCtx.createRadialGradient(cx - R * 0.2, cy - R * 0.15, 0, cx, cy, R);
-      landGrad.addColorStop(0, zLvl > 2 ? 'rgba(170, 200, 150, 0.95)' : 'rgba(70, 120, 85, 0.95)');
-      landGrad.addColorStop(0.5, zLvl > 2 ? 'rgba(120, 160, 110, 0.93)' : 'rgba(40, 85, 70, 0.92)');
-      landGrad.addColorStop(1, 'rgba(25, 55, 50, 0.9)');
-      mapCtx.fillStyle = landGrad;
-    }
-    mapCtx.fill();
-    mapCtx.strokeStyle = mode === 'flat'
-      ? (zLvl > 2 ? 'rgba(120, 150, 110, 0.45)' : 'rgba(160, 210, 180, 0.35)')
-      : 'rgba(140, 200, 170, 0.22)';
-    mapCtx.lineWidth = (mode === 'flat' ? 0.9 : 0.7) * dpr;
-    mapCtx.stroke();
-  }
-
-  // Lakes (blue fills) when detail loaded
-  if (lakesFeat && zLvl > 1.5 && (!perfMode || zLvl > 2)) {
-    try {
+  // ── LITE: fast base map only (110m land + simple country borders) ──
+  if (lite) {
+    if (land) {
       mapCtx.beginPath();
-      pathGen(lakesFeat);
-      mapCtx.fillStyle = mode === 'flat'
-        ? (zLvl > 2.5 ? 'rgba(120, 185, 230, 0.95)' : 'rgba(70, 140, 200, 0.85)')
-        : 'rgba(60, 130, 190, 0.75)';
-      mapCtx.fill();
-      mapCtx.strokeStyle = 'rgba(40, 100, 160, 0.35)';
-      mapCtx.lineWidth = 0.5 * dpr;
-      mapCtx.stroke();
-    } catch (e) {}
-  }
-
-  // Country borders (national)
-  if (countriesUse && (!perfMode || zLvl > 1.2)) {
-    mapCtx.beginPath();
-    pathGen(countriesUse);
-    mapCtx.strokeStyle = mode === 'flat'
-      ? (zLvl > 1.8 ? 'rgba(70, 90, 80, 0.7)' : 'rgba(90, 120, 100, 0.45)')
-      : (zLvl > 1.8 ? 'rgba(160, 200, 180, 0.35)' : 'rgba(180, 220, 200, 0.15)');
-    mapCtx.lineWidth = (mode === 'flat' ? 1.2 : 0.7) * dpr;
-    mapCtx.stroke();
-  }
-
-  // State / province boundaries (Admin-1) — always try to draw when data is ready
-  if (admin1Lines) {
-    try {
-      const feats = admin1Lines.features || (admin1Lines.type === 'Feature' ? [admin1Lines] : null);
-      mapCtx.save();
-      // High-contrast on light flat map; lighter on dark globe
+      pathGen(land);
       if (mode === 'flat') {
-        mapCtx.strokeStyle = 'rgba(110, 95, 70, 0.85)';
-        mapCtx.lineWidth = Math.max(1.0, (zLvl > 2 ? 1.35 : 1.1)) * dpr;
+        mapCtx.fillStyle = 'rgba(52, 110, 72, 0.92)';
       } else {
-        mapCtx.strokeStyle = 'rgba(210, 200, 160, 0.55)';
-        mapCtx.lineWidth = 1.0 * dpr;
+        const landGrad = mapCtx.createRadialGradient(cx - R * 0.2, cy - R * 0.15, 0, cx, cy, R);
+        landGrad.addColorStop(0, 'rgba(70, 120, 85, 0.95)');
+        landGrad.addColorStop(0.5, 'rgba(40, 85, 70, 0.92)');
+        landGrad.addColorStop(1, 'rgba(25, 55, 50, 0.9)');
+        mapCtx.fillStyle = landGrad;
       }
-      mapCtx.lineJoin = 'round';
-      mapCtx.lineCap = 'round';
-      if (feats && feats.length) {
-        for (let i = 0; i < feats.length; i++) {
-          const f = feats[i];
-          // Optional scale filter only when very zoomed out
-          const props = f.properties || {};
-          const minZ = props.MIN_ZOOM != null ? Number(props.MIN_ZOOM) : 0;
-          // mapZoom scale differs from Natural Earth min_zoom; keep permissive
-          if (zLvl < 1.1 && minZ > 4) continue;
-          mapCtx.beginPath();
-          pathGen(f);
-          mapCtx.stroke();
-        }
-      } else {
-        mapCtx.beginPath();
-        pathGen(admin1Lines);
-        mapCtx.stroke();
-      }
-      mapCtx.restore();
-    } catch (e) {
-      if (typeof console !== 'undefined') console.warn('[HMC] admin1 draw', e);
+      mapCtx.fill();
+      mapCtx.strokeStyle = mode === 'flat' ? 'rgba(160, 210, 180, 0.3)' : 'rgba(140, 200, 170, 0.2)';
+      mapCtx.lineWidth = 0.7 * dpr;
+      mapCtx.stroke();
     }
-  } else if (zLvl > 1.2 && typeof ensureMapDetail === 'function') {
-    // Data not ready yet — trigger load
-    ensureMapDetail();
-  }
+    if (countries) {
+      mapCtx.beginPath();
+      pathGen(countries);
+      mapCtx.strokeStyle = 'rgba(180, 220, 200, 0.12)';
+      mapCtx.lineWidth = 0.45 * dpr;
+      mapCtx.stroke();
+    }
+    // skip graticule, lakes, admin, labels in LITE
+  } else {
+    // ── FULL detail path ──
+    // Graticule denser when zoomed in
+    {
+      const step = zLvl > 4 ? 2 : zLvl > 2.5 ? 5 : zLvl > 1.6 ? 10 : 20;
+      mapCtx.beginPath();
+      pathGen(d3.geoGraticule().step([step, step])());
+      mapCtx.strokeStyle = zLvl > 2 ? 'rgba(100, 150, 190, 0.18)' : 'rgba(120, 180, 230, 0.08)';
+      mapCtx.lineWidth = (zLvl > 2 ? 0.6 : 0.5) * dpr;
+      mapCtx.stroke();
+    }
 
-  // County / municipal lines (Admin-2)
-  if (admin2Lines && zLvl > 2.6) {
-    try {
-      const feats2 = admin2Lines.features || [];
-      mapCtx.save();
-      mapCtx.strokeStyle = mode === 'flat' ? 'rgba(130, 130, 120, 0.4)' : 'rgba(190, 200, 190, 0.22)';
-      mapCtx.lineWidth = 0.55 * dpr;
-      if (feats2.length) {
-        for (let i = 0; i < feats2.length; i++) {
+    const landUse = (zLvl > 3.2 && landUltra) ? landUltra
+      : (zLvl > 1.5 && landHi) ? landHi
+      : land;
+    const countriesUse = (zLvl > 1.45 && countriesHi) ? countriesHi : countries;
+
+    if (landUse) {
+      mapCtx.beginPath();
+      pathGen(landUse);
+      if (mode === 'flat') {
+        mapCtx.fillStyle = zLvl > 2 ? 'rgba(196, 218, 180, 0.96)' : 'rgba(70, 130, 90, 0.92)';
+      } else {
+        const landGrad = mapCtx.createRadialGradient(cx - R * 0.2, cy - R * 0.15, 0, cx, cy, R);
+        landGrad.addColorStop(0, zLvl > 2 ? 'rgba(170, 200, 150, 0.95)' : 'rgba(70, 120, 85, 0.95)');
+        landGrad.addColorStop(0.5, zLvl > 2 ? 'rgba(120, 160, 110, 0.93)' : 'rgba(40, 85, 70, 0.92)');
+        landGrad.addColorStop(1, 'rgba(25, 55, 50, 0.9)');
+        mapCtx.fillStyle = landGrad;
+      }
+      mapCtx.fill();
+      mapCtx.strokeStyle = mode === 'flat'
+        ? (zLvl > 2 ? 'rgba(120, 150, 110, 0.45)' : 'rgba(160, 210, 180, 0.35)')
+        : 'rgba(140, 200, 170, 0.22)';
+      mapCtx.lineWidth = (mode === 'flat' ? 0.9 : 0.7) * dpr;
+      mapCtx.stroke();
+    }
+
+    if (lakesFeat && zLvl > 1.5) {
+      try {
+        mapCtx.beginPath();
+        pathGen(lakesFeat);
+        mapCtx.fillStyle = mode === 'flat'
+          ? (zLvl > 2.5 ? 'rgba(120, 185, 230, 0.95)' : 'rgba(70, 140, 200, 0.85)')
+          : 'rgba(60, 130, 190, 0.75)';
+        mapCtx.fill();
+        mapCtx.strokeStyle = 'rgba(40, 100, 160, 0.35)';
+        mapCtx.lineWidth = 0.5 * dpr;
+        mapCtx.stroke();
+      } catch (e) {}
+    }
+
+    if (countriesUse) {
+      mapCtx.beginPath();
+      pathGen(countriesUse);
+      mapCtx.strokeStyle = mode === 'flat'
+        ? (zLvl > 1.8 ? 'rgba(70, 90, 80, 0.7)' : 'rgba(90, 120, 100, 0.45)')
+        : (zLvl > 1.8 ? 'rgba(160, 200, 180, 0.35)' : 'rgba(180, 220, 200, 0.15)');
+      mapCtx.lineWidth = (mode === 'flat' ? 1.2 : 0.7) * dpr;
+      mapCtx.stroke();
+    }
+
+    if (admin1Lines) {
+      try {
+        const feats = admin1Lines.features || (admin1Lines.type === 'Feature' ? [admin1Lines] : null);
+        mapCtx.save();
+        if (mode === 'flat') {
+          mapCtx.strokeStyle = 'rgba(110, 95, 70, 0.85)';
+          mapCtx.lineWidth = Math.max(1.0, (zLvl > 2 ? 1.35 : 1.1)) * dpr;
+        } else {
+          mapCtx.strokeStyle = 'rgba(210, 200, 160, 0.55)';
+          mapCtx.lineWidth = 1.0 * dpr;
+        }
+        mapCtx.lineJoin = 'round';
+        mapCtx.lineCap = 'round';
+        if (feats && feats.length) {
+          for (let i = 0; i < feats.length; i++) {
+            const props = feats[i].properties || {};
+            const minZ = props.MIN_ZOOM != null ? Number(props.MIN_ZOOM) : 0;
+            if (zLvl < 1.1 && minZ > 4) continue;
+            mapCtx.beginPath();
+            pathGen(feats[i]);
+            mapCtx.stroke();
+          }
+        } else {
           mapCtx.beginPath();
-          pathGen(feats2[i]);
+          pathGen(admin1Lines);
           mapCtx.stroke();
         }
-      } else {
-        mapCtx.beginPath();
-        pathGen(admin2Lines);
-        mapCtx.stroke();
+        mapCtx.restore();
+      } catch (e) {
+        if (typeof console !== 'undefined') console.warn('[HMC] admin1 draw', e);
       }
-      mapCtx.restore();
-    } catch (e) {}
+    } else if (zLvl > 1.2 && typeof ensureMapDetail === 'function') {
+      ensureMapDetail();
+    }
+
+    if (admin2Lines && zLvl > 2.6) {
+      try {
+        const feats2 = admin2Lines.features || [];
+        mapCtx.save();
+        mapCtx.strokeStyle = mode === 'flat' ? 'rgba(130, 130, 120, 0.4)' : 'rgba(190, 200, 190, 0.22)';
+        mapCtx.lineWidth = 0.55 * dpr;
+        if (feats2.length) {
+          for (let i = 0; i < feats2.length; i++) {
+            mapCtx.beginPath();
+            pathGen(feats2[i]);
+            mapCtx.stroke();
+          }
+        } else {
+          mapCtx.beginPath();
+          pathGen(admin2Lines);
+          mapCtx.stroke();
+        }
+        mapCtx.restore();
+      } catch (e) {}
+    }
+
+    try { drawAdminLabels(zLvl, dpr); } catch (e) {}
+    try { drawMapCities(zLvl, dpr); } catch (e) {}
   }
-
-  // Province / state name labels
-  try { drawAdminLabels(zLvl, dpr); } catch (e) {}
-
-  // City labels
-  try { drawMapCities(zLvl, dpr); } catch (e) {}
 
   // Proper day/night terminator (subsolar point + night hemisphere)
   const nowUTC = new Date();
