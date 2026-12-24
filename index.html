@@ -248,6 +248,42 @@ body.globeOnly #mapFrame {
   backdrop-filter: blur(12px);
   box-sizing: border-box;
 }
+
+#sunMoonRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid rgba(62, 230, 255, 0.12);
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+#moonPhaseCanvas {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #0a1018;
+  box-shadow: 0 0 0 1px rgba(200, 210, 230, 0.25);
+}
+.sunMoonText { min-width: 0; flex: 1 1 auto; }
+.sunMoonName {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sunMoonMeta {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--dim);
+  margin-top: 2px;
+  letter-spacing: 0.04em;
+}
+
 #sunPanel {
   position: relative;
   width: 100%;
@@ -1188,6 +1224,14 @@ body.flatMap #mapCanvas { /* flat map fills viewport */ }
   #sunPanel .sunTitle,
   #sunPanel #sunModes,
   #sunPanel #sunCaption { display: none; }
+  #sunPanel #sunMoonRow {
+    padding: 4px 6px;
+    gap: 6px;
+    min-height: 32px;
+  }
+  #sunPanel #moonPhaseCanvas { width: 26px; height: 26px; }
+  #sunPanel .sunMoonName { font-size: 10px; }
+  #sunPanel .sunMoonMeta { font-size: 9px; }
   #sunPanel #sunImgWrap {
     flex: 0 0 auto;
     width: min(100%, 22vh, 160px);
@@ -1640,6 +1684,13 @@ body.globeMap #mapSpinBtn { display: inline-flex; }
     </div>
     <div id="sunImgWrap"><img id="sunImg" alt="SDO solar image" /></div>
     <div id="sunCaption">Loading NASA SDO…</div>
+    <div id="sunMoonRow" title="Current moon phase">
+      <canvas id="moonPhaseCanvas" width="36" height="36" aria-hidden="true"></canvas>
+      <div class="sunMoonText">
+        <div class="sunMoonName" id="sunMoonName">Moon · —</div>
+        <div class="sunMoonMeta" id="sunMoonMeta">—</div>
+      </div>
+    </div>
   </div>
   </div><!-- /leftCol -->
 
@@ -3104,6 +3155,137 @@ function format12(hm) {
   h = h % 12 || 12;
   return h + ':' + pad(m) + ' ' + ap;
 }
+
+function moonIllumination(date = new Date()) {
+  // Synodic age → illuminated fraction (0..1)
+  const knownNew = Date.UTC(2000, 0, 6, 18, 14);
+  let age = ((date.getTime() - knownNew) / 86400000) % 29.53058867;
+  if (age < 0) age += 29.53058867;
+  // phase angle 0 at new, π at full
+  const phaseAngle = (age / 29.53058867) * 2 * Math.PI;
+  const frac = 0.5 * (1 - Math.cos(phaseAngle));
+  return { age, frac, phaseAngle };
+}
+
+function drawMoonPhaseIcon(date = new Date()) {
+  const c = document.getElementById('moonPhaseCanvas');
+  if (!c) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const css = 36;
+  c.width = Math.round(css * dpr);
+  c.height = Math.round(css * dpr);
+  const ctx = c.getContext('2d');
+  if (!ctx) return;
+  const { phaseAngle, frac } = moonIllumination(date);
+  const w = c.width, h = c.height;
+  const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.42;
+  ctx.clearRect(0, 0, w, h);
+  // sky disc
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fillStyle = '#1a1f2a';
+  ctx.fill();
+  // illuminated limb (simple terminator model)
+  // phaseAngle: 0 new, π full; waxing when age < half
+  const knownNew = Date.UTC(2000, 0, 6, 18, 14);
+  let age = ((date.getTime() - knownNew) / 86400000) % 29.53058867;
+  if (age < 0) age += 29.53058867;
+  const waxing = age < 29.53058867 / 2;
+  // Draw full lit disc then cover dark part with ellipse
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.clip();
+  // lit hemisphere color
+  ctx.fillStyle = '#e8e4d4';
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fill();
+  // dark overlay: circle shifted by cos(phase)
+  const shift = Math.cos(phaseAngle); // 1 at new (full cover from one side), -1 at full
+  // For waxing: dark on the left; waning: dark on the right
+  ctx.fillStyle = '#0d121a';
+  if (frac < 0.02) {
+    // new — fully dark
+    ctx.beginPath();
+    ctx.arc(cx, cy, R + 1, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (frac > 0.98) {
+    // full — no dark
+  } else {
+    // terminator as vertical ellipse
+    const k = Math.cos(phaseAngle); // 1 new, 0 quarter, -1 full
+    const absK = Math.abs(k);
+    ctx.beginPath();
+    if (waxing) {
+      // dark on left: cover left half + ellipse
+      ctx.rect(cx - R - 1, cy - R - 1, R + 1, 2 * R + 2);
+      if (k > 0) {
+        // before first quarter: additional dark ellipse on right of left half
+        ctx.ellipse(cx, cy, R * k, R, 0, -Math.PI / 2, Math.PI / 2, false);
+      } else {
+        // after first quarter: subtract from left by not covering ellipse on right
+        // redraw: clear and use path difference is hard; use opposite approach
+      }
+    }
+  }
+  ctx.restore();
+
+  // Cleaner algorithm: two hemispheres
+  ctx.clearRect(0, 0, w, h);
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fillStyle = '#121820';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(200,210,230,0.35)';
+  ctx.lineWidth = 1 * dpr;
+  ctx.stroke();
+
+  // Illuminated portion using half-circle + scaled ellipse
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.clip();
+  const cosPA = Math.cos(phaseAngle);
+  // Light comes from the right for waxing visual (standard northern-hemisphere icon)
+  ctx.fillStyle = '#efe9d8';
+  if (!waxing) {
+    // waning: light on the left
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, Math.PI / 2, -Math.PI / 2, true); // left half
+    ctx.fill();
+    // ellipse: if cosPA > 0 (past full toward new), ellipse adds more dark on left → shrink light
+    ctx.fillStyle = cosPA > 0 ? '#121820' : '#efe9d8';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, R * Math.abs(cosPA), R, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // waxing: light on the right
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, -Math.PI / 2, Math.PI / 2, false); // right half
+    ctx.fill();
+    ctx.fillStyle = cosPA > 0 ? '#121820' : '#efe9d8';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, R * Math.abs(cosPA), R, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function updateSunMoonPanel() {
+  const nameEl = document.getElementById('sunMoonName');
+  const metaEl = document.getElementById('sunMoonMeta');
+  const now = new Date();
+  const phaseName = (typeof moonPhaseName === 'function') ? moonPhaseName(now) : '—';
+  const { age, frac } = moonIllumination(now);
+  const pct = Math.round(frac * 100);
+  if (nameEl) nameEl.textContent = 'Moon · ' + phaseName;
+  if (metaEl) metaEl.textContent = pct + '% lit · age ' + age.toFixed(1) + ' d';
+  try { drawMoonPhaseIcon(now); } catch (e) {}
+}
+
 function moonPhaseName(date = new Date()) {
   const knownNew = Date.UTC(2000, 0, 6, 18, 14);
   const age = ((date.getTime() - knownNew) / 86400000) % 29.53058867;
@@ -4310,6 +4492,8 @@ function initSunPanel() {
   }
   applySunMode(sunMode);
   setInterval(() => applySunMode(sunMode), 15 * 60 * 1000);
+  try { updateSunMoonPanel(); } catch (e) {}
+  setInterval(() => { try { updateSunMoonPanel(); } catch (e) {} }, 60 * 60 * 1000);
 }
 
 
