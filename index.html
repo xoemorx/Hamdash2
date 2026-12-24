@@ -735,6 +735,67 @@ body.globeOnly #mapFrame {
 .celRow .what { color: var(--ink); }
 .celRow .kind { color: var(--cyan); font-size: 9px; text-transform: uppercase; letter-spacing: 0.06em; }
 .celList { max-height: 150px; overflow-y: auto; }
+
+#satAddBox {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(62, 230, 255, 0.12);
+}
+.satAddRow {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+#satNoradIn, #satNameIn {
+  flex: 1 1 0;
+  min-width: 0;
+  background: rgba(0,0,0,0.35);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  outline: none;
+}
+#satNoradIn { flex: 0 0 72px; max-width: 80px; }
+#satAddBtn {
+  flex: 0 0 34px;
+  border-radius: 6px;
+  border: 1px solid rgba(62, 230, 255, 0.45);
+  background: rgba(8, 18, 28, 0.9);
+  color: var(--cyan);
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+}
+#satAddBtn:hover { background: rgba(62, 230, 255, 0.2); }
+#satAddBtn:disabled { opacity: 0.45; cursor: wait; }
+.satAddHint {
+  font-size: 9px;
+  color: var(--faint);
+  margin-top: 4px;
+  letter-spacing: 0.04em;
+}
+.satRow {
+  position: relative;
+  padding-right: 22px;
+}
+.satRow .satRemove {
+  position: absolute;
+  right: 0;
+  top: 4px;
+  border: none;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 4px;
+  line-height: 1;
+}
+.satRow .satRemove:hover { color: var(--bad); }
+
 .satRow {
   font-family: var(--mono);
   font-size: 10px;
@@ -1658,7 +1719,7 @@ body.globeMap #mapSpinBtn { display: inline-flex; }
 </div>
 
   <div id="sunPanel">
-    <div class="sunTitle">Sun · SDO</div>
+    <div class="sunTitle">Sun &amp; Moon</div>
     <div id="sunModes">
       <button type="button" data-sun="corona" class="on">Corona</button>
       <button type="button" data-sun="chromosphere">Chromosphere</button>
@@ -1705,6 +1766,14 @@ body.globeMap #mapSpinBtn { display: inline-flex; }
       <div class="label">Satellites · vs station</div>
       <div id="passList">
         <div class="passLine">Loading ISS · SO-50 · FLT7…</div>
+      </div>
+      <div id="satAddBox">
+        <div class="satAddRow">
+          <input id="satNoradIn" type="text" inputmode="numeric" maxlength="6" placeholder="NORAD #" title="NORAD catalog number" />
+          <input id="satNameIn" type="text" maxlength="24" placeholder="Name (optional)" title="Display name" />
+          <button type="button" id="satAddBtn" title="Add satellite from Celestrak">+</button>
+        </div>
+        <div class="satAddHint">NORAD # · e.g. 25544 ISS · 27607 SO-50 · 7530 AO-7</div>
       </div>
     </div>
     <div class="card bands">
@@ -5779,6 +5848,168 @@ const TRACKED_SATS = [
   }
 ];
 
+
+const DEFAULT_TRACKED_SATS = TRACKED_SATS.slice(); // snapshot after definition
+const CUSTOM_SAT_COLORS = ['#ff6bcb', '#7af0c0', '#ffd166', '#9b8cff', '#4cc9f0', '#f72585'];
+
+function parseTLE(line1, line2, nameHint) {
+  // Standard 69-char TLE lines
+  const l1 = (line1 || '').trim();
+  const l2 = (line2 || '').trim();
+  if (l2.length < 60) throw new Error('TLE line 2 too short');
+  const norad = parseInt(l2.slice(2, 7), 10);
+  // epoch: yyddd.ffffffff
+  const epochStr = l1.length >= 32 ? l1.slice(18, 32).trim() : '';
+  let epochMs = Date.now();
+  if (epochStr) {
+    const yy = parseInt(epochStr.slice(0, 2), 10);
+    const dayFrac = parseFloat(epochStr.slice(2));
+    const year = yy < 57 ? 2000 + yy : 1900 + yy;
+    epochMs = dayOfYearToMs(year, dayFrac);
+  }
+  const i = parseFloat(l2.slice(8, 16)) * DEG;
+  const raan = parseFloat(l2.slice(17, 25)) * DEG;
+  const e = parseFloat('0.' + l2.slice(26, 33).trim());
+  const argp = parseFloat(l2.slice(34, 42)) * DEG;
+  const m0 = parseFloat(l2.slice(43, 51)) * DEG;
+  const n = parseFloat(l2.slice(52, 63)); // rev/day
+  if (![i, raan, e, argp, m0, n].every(Number.isFinite) || !(n > 0)) {
+    throw new Error('Could not parse TLE elements');
+  }
+  const name = (nameHint || ('SAT ' + norad)).toString().slice(0, 24);
+  const id = 'norad_' + norad;
+  const color = CUSTOM_SAT_COLORS[Math.abs(norad) % CUSTOM_SAT_COLORS.length];
+  return {
+    id,
+    name,
+    full: name + ' · NORAD ' + norad,
+    norad,
+    color,
+    colorFaint: color.replace(')', ',0.28)').replace('rgb', 'rgba').replace('#', '')
+      ? (function(hex){
+          const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+          return 'rgba('+r+','+g+','+b+',0.28)';
+        })(color) : 'rgba(200,200,200,0.28)',
+    colorPast: (function(hex){
+      const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+      return 'rgba('+r+','+g+','+b+',0.8)';
+    })(color),
+    epochMs, n, e, i, raan, argp, m0,
+    altVisual: n < 2 ? 1.16 : 1.08,
+    minElev: n < 2 ? 5 : 10,
+    custom: true
+  };
+}
+
+async function fetchTLE(norad) {
+  const id = String(norad).replace(/\D/g, '');
+  if (!id) throw new Error('Invalid NORAD id');
+  const urls = [
+    'https://celestrak.org/NORAD/elements/gp.php?CATNR=' + id + '&FORMAT=TLE',
+    'https://cdn.satellite-map.com/tle/' + id + '.txt'
+  ];
+  let text = null;
+  let lastErr = null;
+  for (const url of urls) {
+    try {
+      const r = await fetch(url, { cache: 'no-store' });
+      if (!r.ok) { lastErr = new Error('HTTP ' + r.status); continue; }
+      text = await r.text();
+      if (text && text.length > 40) break;
+    } catch (e) { lastErr = e; }
+  }
+  if (!text) throw lastErr || new Error('TLE fetch failed');
+  // Celestrak returns: NAME\nLINE1\nLINE2  or just two lines
+  const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  let name = null, l1 = null, l2 = null;
+  for (const ln of lines) {
+    if (ln.startsWith('1 ') && ln.length >= 60) l1 = ln;
+    else if (ln.startsWith('2 ') && ln.length >= 60) l2 = ln;
+    else if (!name && !ln.startsWith('1 ') && !ln.startsWith('2 ')) name = ln;
+  }
+  if (!l1 || !l2) throw new Error('No TLE lines in response');
+  return { name, l1, l2 };
+}
+
+function loadCustomSats() {
+  try {
+    const raw = localStorage.getItem('hmc_custom_sats');
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter(s => s && s.norad && s.n) : [];
+  } catch (e) { return []; }
+}
+function saveCustomSats(list) {
+  try {
+    localStorage.setItem('hmc_custom_sats', JSON.stringify(list || []));
+  } catch (e) {}
+}
+
+function rebuildTrackedSats() {
+  // Keep built-in defaults + custom (custom overrides same NORAD)
+  const customs = loadCustomSats();
+  const byId = new Map();
+  DEFAULT_TRACKED_SATS.forEach(s => byId.set(String(s.norad || s.id), { ...s, custom: false }));
+  customs.forEach(s => byId.set(String(s.norad), { ...s, custom: true }));
+  // Mutate TRACKED_SATS in place so existing references stay valid
+  TRACKED_SATS.length = 0;
+  byId.forEach(s => TRACKED_SATS.push(s));
+}
+
+async function addSatelliteFromInput() {
+  const noradEl = document.getElementById('satNoradIn');
+  const nameEl = document.getElementById('satNameIn');
+  const btn = document.getElementById('satAddBtn');
+  const norad = (noradEl && noradEl.value || '').replace(/\D/g, '');
+  if (!norad) {
+    alert('Enter a NORAD catalog number (e.g. 25544 for ISS).');
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  try {
+    const tle = await fetchTLE(norad);
+    const nameHint = (nameEl && nameEl.value.trim()) || tle.name || ('NORAD ' + norad);
+    const sat = parseTLE(tle.l1, tle.l2, nameHint);
+    const customs = loadCustomSats().filter(s => String(s.norad) !== String(sat.norad));
+    // If adding a built-in, still store as custom so it persists with fresh TLE
+    customs.push(sat);
+    // Cap at 12 custom
+    while (customs.length > 12) customs.shift();
+    saveCustomSats(customs);
+    rebuildTrackedSats();
+    if (typeof updateSatPanel === 'function') updateSatPanel();
+    if (noradEl) noradEl.value = '';
+    if (nameEl) nameEl.value = '';
+  } catch (e) {
+    alert('Could not add satellite: ' + (e && e.message ? e.message : e));
+  }
+  if (btn) { btn.disabled = false; btn.textContent = '+'; }
+}
+
+function removeCustomSat(norad) {
+  const customs = loadCustomSats().filter(s => String(s.norad) !== String(norad));
+  saveCustomSats(customs);
+  // If it was only custom, rebuild; if default existed, defaults return
+  rebuildTrackedSats();
+  // If user removed a default NORAD that was overridden, default comes back —
+  // to hide a default, we could add a blocklist; for now only custom are removable.
+  if (typeof updateSatPanel === 'function') updateSatPanel();
+}
+
+function initSatAddUI() {
+  rebuildTrackedSats();
+  const btn = document.getElementById('satAddBtn');
+  if (btn) btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    addSatelliteFromInput();
+  });
+  const noradEl = document.getElementById('satNoradIn');
+  if (noradEl) noradEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addSatelliteFromInput(); }
+  });
+}
+
+
 function solveE(M, e) {
   let E = M;
   for (let k = 0; k < 10; k++) E = M + e * Math.sin(E);
@@ -5983,14 +6214,24 @@ function updateSatPanel() {
         passStr = '<span class="satMeta">no pass in search window</span>';
       }
     }
+    const rm = sat.custom
+      ? `<button type="button" class="satRemove" data-norad="${sat.norad}" title="Remove">×</button>`
+      : '';
     html += `<div class="satRow">
       <div class="satName" style="color:${sat.color}">${sat.name}</div>
       <div>El <span class="satVal">${elevStr}</span> · Az <span class="satVal">${azStr}</span> · <span class="satVal">${rangeStr}</span></div>
       <div class="satMeta">${st.lat.toFixed(1)}°, ${st.lon.toFixed(1)}° · alt ${Math.round(st.altKm)} km</div>
       <div>${passStr}</div>
+      ${rm}
     </div>`;
   });
   el.innerHTML = html;
+  el.querySelectorAll('.satRemove').forEach(b => {
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      removeCustomSat(b.getAttribute('data-norad'));
+    });
+  });
 }
 
 function hexAlpha(hex, a) {
@@ -6770,6 +7011,7 @@ function boot() {
     setInterval(() => { try { if (typeof tickSpots === 'function') tickSpots(); } catch (e) {} }, 2000);
   });
   safe('sats', () => {
+    if (typeof initSatAddUI === 'function') { try { initSatAddUI(); } catch (e) {} }
     if (typeof updatePasses === 'function') { updatePasses(); setInterval(updatePasses, 10 * 1000); }
   });
   safe('sun', () => typeof initSunPanel === 'function' && initSunPanel());
